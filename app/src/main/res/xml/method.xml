@@ -1,0 +1,1 @@
+<input-method xmlns:android="http://schemas.android.com/apk/res/android" android:settingsActivity="tw.rainbow.zhuyin.SettingsActivity" android:supportsSwitchingToNextInputMethod="true"><subtype android:imeSubtypeLocale="zh_TW" android:imeSubtypeMode="keyboard" android:isAsciiCapable="true"/></input-method>
