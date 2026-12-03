@@ -25,12 +25,12 @@ final class HandwritingPanel extends LinearLayout {
     private final Runnable autoRecognize=()->recognize();
     HandwritingPanel(RainbowIme ime) {
         super(ime); this.ime=ime; session=ime.session; setOrientation(VERTICAL);
-        LinearLayout tools=ime.row(); addView(tools,new LayoutParams(-1,ime.dp(38)));
+        LinearLayout tools=ime.row(); addView(tools,new LayoutParams(-1,ime.dp(34)));
         ime.add(tools,"Google 手寫",2,38,()->prepare(true));
         ime.add(tools,"百度手寫",2,38,()->Toast.makeText(ime,"百度即時筆跡引擎尚未取得官方接入方式",Toast.LENGTH_LONG).show());
-        status=new TextView(ime);status.setTextColor(ime.panelTextColor());status.setTextSize(13);status.setGravity(Gravity.CENTER);addView(status,new LayoutParams(-1,ime.dp(29)));
-        HorizontalScrollView scroll=new HorizontalScrollView(ime);results=ime.row();scroll.addView(results);addView(scroll,new LayoutParams(-1,ime.dp(42)));
-        pad=new Pad();addView(pad,new LayoutParams(-1,ime.dp(Math.max(85,Math.min(Math.round((ime.getResources().getConfiguration().screenWidthDp>=600?168:188)*ime.pref.getInt("handHeight",130)/100f),ime.getResources().getConfiguration().screenHeightDp-265)))));
+        status=new TextView(ime);status.setTextColor(ime.panelTextColor());status.setTextSize(13);status.setGravity(Gravity.CENTER);addView(status,new LayoutParams(-1,ime.dp(21)));
+        HorizontalScrollView scroll=new HorizontalScrollView(ime);results=ime.row();scroll.addView(results);addView(scroll,new LayoutParams(-1,ime.dp(35)));
+        pad=new Pad();addView(pad,new LayoutParams(-1,ime.dp(Math.max(85,Math.min(Math.round((ime.getResources().getConfiguration().screenWidthDp>=600?205:225)*ime.pref.getInt("handHeight",130)/100f),ime.getResources().getConfiguration().screenHeightDp-(ime.translation!=null?355:215))))));
         LinearLayout controls=ime.row();addView(controls,new LayoutParams(-1,ime.dp(40)));
         ime.add(controls,"清除",1,40,()->clear());ime.add(controls,"退一筆",1,40,()->{pad.undo();changed();});ime.add(controls,"辨識",1,40,()->recognize());ime.add(controls,"下載模型",1.5f,40,()->prepare(true));
         prepare(false);
