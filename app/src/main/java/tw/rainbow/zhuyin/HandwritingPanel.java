@@ -28,9 +28,9 @@ final class HandwritingPanel extends LinearLayout {
         LinearLayout tools=ime.row(); addView(tools,new LayoutParams(-1,ime.dp(38)));
         ime.add(tools,"Google 手寫",2,38,()->prepare(true));
         ime.add(tools,"百度手寫",2,38,()->Toast.makeText(ime,"百度即時筆跡引擎尚未取得官方接入方式",Toast.LENGTH_LONG).show());
-        status=new TextView(ime);status.setTextColor(Color.WHITE);status.setTextSize(13);status.setGravity(Gravity.CENTER);addView(status,new LayoutParams(-1,ime.dp(29)));
+        status=new TextView(ime);status.setTextColor(ime.panelTextColor());status.setTextSize(13);status.setGravity(Gravity.CENTER);addView(status,new LayoutParams(-1,ime.dp(29)));
         HorizontalScrollView scroll=new HorizontalScrollView(ime);results=ime.row();scroll.addView(results);addView(scroll,new LayoutParams(-1,ime.dp(42)));
-        pad=new Pad();addView(pad,new LayoutParams(-1,ime.dp(ime.getResources().getConfiguration().screenWidthDp>=600?168:188)));
+        pad=new Pad();addView(pad,new LayoutParams(-1,ime.dp(Math.max(85,Math.min(Math.round((ime.getResources().getConfiguration().screenWidthDp>=600?168:188)*ime.pref.getInt("handHeight",130)/100f),ime.getResources().getConfiguration().screenHeightDp-265)))));
         LinearLayout controls=ime.row();addView(controls,new LayoutParams(-1,ime.dp(40)));
         ime.add(controls,"清除",1,40,()->clear());ime.add(controls,"退一筆",1,40,()->{pad.undo();changed();});ime.add(controls,"辨識",1,40,()->recognize());ime.add(controls,"下載模型",1.5f,40,()->prepare(true));
         prepare(false);
@@ -54,16 +54,16 @@ final class HandwritingPanel extends LinearLayout {
         handler.removeCallbacks(autoRecognize);if(!ready||recognizer==null){status.setText("請先下載手寫模型");return;}if(pad.strokes.isEmpty())return;
         Ink.Builder builder=Ink.builder();for(ArrayList<Ink.Point> points:pad.strokes){Ink.Stroke.Builder stroke=Ink.Stroke.builder();for(Ink.Point point:points)stroke.addPoint(point);builder.addStroke(stroke.build());}
         final int token=++revision;status.setText("辨識中…");results.removeAllViews();
-        recognizer.recognize(builder.build()).addOnSuccessListener(r->{if(!active()||token!=revision)return;status.setText(r.getCandidates().isEmpty()?"未辨識，請重寫":"請選擇候選字");int count=0;for(var c:r.getCandidates()){if(count++>=10)break;String word=c.getText();TextView t=new TextView(ime);t.setText(word);t.setTextColor(Color.WHITE);t.setTextSize(23);t.setGravity(Gravity.CENTER);t.setPadding(ime.dp(14),0,ime.dp(14),0);results.addView(t,new LayoutParams(-2,-1));t.setOnClickListener(v->{if(active()&&token==revision){ime.commit(word);clear();}});}}).addOnFailureListener(e->{if(active()&&token==revision)status.setText("辨識失敗，請重試");});
+        recognizer.recognize(builder.build()).addOnSuccessListener(r->{if(!active()||token!=revision)return;status.setText(r.getCandidates().isEmpty()?"未辨識，請重寫":"請選擇候選字");int count=0;for(var c:r.getCandidates()){if(count++>=10)break;String word=c.getText();TextView t=new TextView(ime);t.setText(word);t.setTextColor(ime.panelTextColor());t.setTextSize(23);t.setGravity(Gravity.CENTER);t.setPadding(ime.dp(14),0,ime.dp(14),0);results.addView(t,new LayoutParams(-2,-1));t.setOnClickListener(v->{if(active()&&token==revision){ime.commit(word);clear();}});}}).addOnFailureListener(e->{if(active()&&token==revision)status.setText("辨識失敗，請重試");});
     }
     void dispose(){disposed=true;revision++;handler.removeCallbacksAndMessages(null);pad.reset();results.removeAllViews();if(recognizer!=null){recognizer.close();recognizer=null;}}
     private final class Pad extends View {
         final ArrayList<ArrayList<Ink.Point>> strokes=new ArrayList<>();final ArrayList<Path> paths=new ArrayList<>();
         ArrayList<Ink.Point> current;Path path;float x,y;final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
-        Pad(){super(ime);setBackgroundColor(0xff242a32);setContentDescription("手寫區");}
+        Pad(){super(ime);setBackgroundColor(ime.keyFill());setContentDescription("手寫區");}
         void reset(){strokes.clear();paths.clear();current=null;path=null;invalidate();}
         void undo(){if(!strokes.isEmpty()){strokes.remove(strokes.size()-1);paths.remove(paths.size()-1);}invalidate();}
-        @Override protected void onDraw(Canvas c){super.onDraw(c);paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);paint.setStrokeWidth(ime.dp(ime.pref.getInt("inkWidth",5)));for(int i=0;i<paths.size();i++){paint.setColor(color(i));c.drawPath(paths.get(i),paint);}if(path!=null){paint.setColor(color(paths.size()));c.drawPath(path,paint);}if(paths.isEmpty()&&path==null){paint.setStyle(Paint.Style.FILL);paint.setColor(0xff9098a4);paint.setTextSize(ime.dp(19));paint.setTextAlign(Paint.Align.CENTER);c.drawText("在此手寫繁體中文",getWidth()/2f,getHeight()/2f,paint);}}
+        @Override protected void onDraw(Canvas c){super.onDraw(c);paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);paint.setStrokeWidth(ime.dp(ime.pref.getInt("inkWidth",5)));for(int i=0;i<paths.size();i++){paint.setColor(color(i));c.drawPath(paths.get(i),paint);}if(path!=null){paint.setColor(color(paths.size()));c.drawPath(path,paint);}if(paths.isEmpty()&&path==null){paint.setStyle(Paint.Style.FILL);paint.setColor(ime.readable(ime.keyFill()));paint.setTextSize(ime.dp(19));paint.setTextAlign(Paint.Align.CENTER);c.drawText("在此手寫繁體中文",getWidth()/2f,getHeight()/2f,paint);}float line=ime.dp(ime.pref.getInt("handBorder",4));paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(line);paint.setShader(new SweepGradient(getWidth()/2f,getHeight()/2f,new int[]{ime.hue(0),ime.hue(60),ime.hue(120),ime.hue(180),ime.hue(240),ime.hue(300),ime.hue(0)},null));c.drawRoundRect(line/2,line/2,getWidth()-line/2,getHeight()-line/2,ime.dp(8),ime.dp(8),paint);paint.setShader(null);if(ime.pref.getInt("speed",4)>0&&ime.pref.getBoolean("rainbowBorder",true))postInvalidateDelayed(45);}
         int color(int i){return Color.HSVToColor(new float[]{ime.pref.getBoolean("inkRainbow",true)?(i*55+180)%360:ime.pref.getInt("inkHue",180),.85f,1f});}
         void point(float a,float b,long time){current.add(Ink.Point.create(a,b,time));path.lineTo(a,b);x=a;y=b;}
         @Override public boolean onTouchEvent(MotionEvent e){if(!active())return false;switch(e.getActionMasked()){
