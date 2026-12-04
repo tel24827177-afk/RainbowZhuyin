@@ -2,9 +2,10 @@ plugins { id 'com.android.application' }
 android {
     namespace 'tw.rainbow.zhuyin'
     compileSdk 35
-    defaultConfig { applicationId 'tw.rainbow.zhuyin'; minSdk 26; targetSdk 35; versionCode 14; versionName '1.0-TEST14' }
+    defaultConfig { applicationId 'tw.rainbow.zhuyin'; minSdk 26; targetSdk 35; versionCode 15; versionName '1.0-TEST15' }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
 dependencies { implementation 'com.google.mlkit:digital-ink-recognition:19.0.0'
-    implementation 'com.google.mlkit:translate:17.0.3' }
+    implementation 'com.google.mlkit:translate:17.0.3'
+    implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5' }

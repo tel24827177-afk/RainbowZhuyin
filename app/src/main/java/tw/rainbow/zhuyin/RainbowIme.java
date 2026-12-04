@@ -19,7 +19,7 @@ public class RainbowIme extends InputMethodService {
     ResizeOverlay resizeOverlay; boolean resizing=false; String resizeProfile;
     int draftHeight,draftWidth,draftX,draftY;
     StringBuilder composing=new StringBuilder();
-    HandwritingPanel handwriting; SpeechRecognizer speech; VoicePanel voicePanel; int speechGeneration=0; int session=0; int selectionStart=-1,selectionEnd=-1; SharedPreferences pref; final Map<String,String> dict=new HashMap<>(); volatile ZhuyinLexicon lexicon;
+    HandwritingPanel handwriting; QwenVoice qwenVoice; SpeechRecognizer speech; VoicePanel voicePanel; int speechGeneration=0; int session=0; int selectionStart=-1,selectionEnd=-1; SharedPreferences pref; final Map<String,String> dict=new HashMap<>(); volatile ZhuyinLexicon lexicon;
     @Override public void onCreate(){super.onCreate();pref=getSharedPreferences("style",0);language=Math.max(0,Math.min(InternationalLayouts.NAMES.length-1,pref.getInt("language",0)));lastLetters=language==0?Mode.ZH:language==1?Mode.EN:Mode.INTL;
         String[] data={"ㄋㄧˇ=你妳擬","ㄋㄧ=你妳","ㄏㄠˇ=好","ㄏㄠ=好號","ㄨㄛˇ=我","ㄨㄛ=我","ㄕˋ=是事市式試","ㄕ=是十時","ㄉㄜ˙=的得地","ㄉㄜ=的得地","ㄗㄞˋ=在再","ㄗㄞ=在再","ㄐㄧㄢˋ=見件建","ㄒㄧㄝˋ=謝卸","ㄒㄧㄝ=些謝","ㄇㄚ˙=嗎嘛","ㄇㄚ=嗎媽","ㄏㄣˇ=很","ㄏㄣ=很","ㄉㄨㄛ=多","ㄅㄨˋ=不步部","ㄅㄨ=不布","ㄧ=一衣依","ㄦˋ=二","ㄙㄢ=三","ㄓㄨㄥ=中鐘","ㄨㄣˊ=文聞","ㄊㄞˊ=台臺","ㄨㄢ=灣彎","ㄇㄠ=貓","ㄍㄨㄥ=工公功","ㄙ=司思","ㄏㄨㄟˋ=會匯","ㄊㄧㄢ=天","ㄐㄧㄣ=今金","ㄑㄧㄥˇ=請","ㄒㄧㄤˇ=想響","ㄔㄧ=吃","ㄈㄢˋ=飯犯","ㄎㄜˇ=可","ㄧˇ=以已","ㄌㄜ˙=了","ㄌㄜ=了樂","ㄧㄡˇ=有友","ㄇㄟˊ=沒梅","ㄕㄨㄟˇ=水","ㄒㄧㄣ=心新","ㄖㄣˊ=人仁","ㄏㄨㄚˋ=話畫","ㄉㄚˋ=大","ㄒㄧㄠˇ=小","ㄉㄧㄢˋ=電店","ㄏㄠˋ=號","ㄎㄨㄞˋ=快塊","ㄌㄞˊ=來","ㄑㄩˋ=去","ㄗㄡˇ=走","ㄋㄧㄠˇ=鳥","ㄨㄣˋ=問"}; for(String s:data){String[] t=s.split("=");dict.put(t[0],t[1]);} new Thread(()->{try{lexicon=ZhuyinLexicon.load(this);new Handler(Looper.getMainLooper()).post(()->{if(isInputViewShown())refreshCandidates();});}catch(java.io.IOException e){android.util.Log.e("RainbowZhuyin","Offline lexicon unavailable",e);}},"zhuyin-dictionary").start();}
     boolean inner(){return getResources().getConfiguration().screenWidthDp>=600;}
@@ -39,7 +39,7 @@ public class RainbowIme extends InputMethodService {
     void closeTranslation(){if(translation!=null){translation.dispose();translation=null;}}
     void build(){cancelResize();closeHandwriting();keyRows.clear();root=new LinearLayout(this){final Paint p=new Paint(3);@Override protected void dispatchDraw(Canvas c){super.dispatchDraw(c);if(pref.getBoolean("outer",true)){float w=dp(pref.getInt("width",2));p.setShader(new SweepGradient(getWidth()/2f,getHeight()/2f,new int[]{hue(0),hue(60),hue(120),hue(180),hue(240),hue(300),hue(0)},null));p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(w);c.drawRoundRect(w/2,w/2,getWidth()-w/2,getHeight()-w/2,dp(8),dp(8),p);p.setShader(null);}if(pref.getBoolean("rainbowBorder",true)&&pref.getInt("speed",4)>0)postInvalidateDelayed(45);}};root.setOrientation(1);root.setBackgroundColor(backgroundColor());root.setPadding(dp(3),dp(3),dp(3),dp(sizePref("bottomSpace",3)));
         if(translation!=null&&!sensitive){if(translation.getParent() instanceof ViewGroup)((ViewGroup)translation.getParent()).removeView(translation);root.addView(translation,new LinearLayout.LayoutParams(-1,-2));}
-        LinearLayout tool=row();root.addView(tool);add(tool,"⚙",1,34,()->{Intent i=new Intent(this,SettingsActivity.class);i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(i);});add(tool,"🌐",1,34,()->{if(!sensitive)switchMode(Mode.LANG);});add(tool,"翻譯",1.4f,34,()->toggleTranslation());add(tool,"☺",1,34,()->switchMode(Mode.EMOJI));add(tool,"手寫",1.3f,34,()->{if(sensitive)Toast.makeText(this,"密碼欄不啟用手寫",0).show();else switchMode(mode==Mode.HAND?lastLetters:Mode.HAND);});add(tool,"Google 🎙",2,34,()->voice());add(tool,"⋯",.9f,34,()->switchMode(Mode.MORE));add(tool,"⌄",.8f,34,()->requestHideSelf(0));
+        LinearLayout tool=row();root.addView(tool);add(tool,"⚙",1,34,()->{Intent i=new Intent(this,SettingsActivity.class);i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(i);});add(tool,"🌐",1,34,()->{if(!sensitive)switchMode(Mode.LANG);});add(tool,"翻譯",1.4f,34,()->toggleTranslation());add(tool,"☺",1,34,()->switchMode(Mode.EMOJI));add(tool,"手寫",1.3f,34,()->{if(sensitive)Toast.makeText(this,"密碼欄不啟用手寫",0).show();else switchMode(mode==Mode.HAND?lastLetters:Mode.HAND);});add(tool,"Google 🎙",1.8f,34,()->voice());add(tool,"AI 🎙",1.3f,34,()->qwen());add(tool,"⋯",.9f,34,()->switchMode(Mode.MORE));add(tool,"⌄",.8f,34,()->requestHideSelf(0));
         HorizontalScrollView sc=new HorizontalScrollView(this);sc.setHorizontalScrollBarEnabled(false);candidates=row();sc.addView(candidates);root.addView(sc,new LinearLayout.LayoutParams(-1,dp(translation!=null||mode==Mode.HAND||englishNumberRow()?0:40)));refreshCandidates();if(voicePanel!=null){if(voicePanel.getParent() instanceof ViewGroup)((ViewGroup)voicePanel.getParent()).removeView(voicePanel);root.addView(voicePanel,new LinearLayout.LayoutParams(-1,-2));}
 
         int h=keyHeight(sizePref("height",pref.getInt("height",100)));
@@ -212,8 +212,50 @@ public class RainbowIme extends InputMethodService {
     List<String> zhuyinCandidates(String z){ZhuyinLexicon l=lexicon;if(l!=null)return l.lookup(z);String s=dict.get(z);if(s==null)s=dict.get(z.replaceAll("[ˊˇˋ˙]",""));ArrayList<String> out=new ArrayList<>();if(s!=null)s.codePoints().forEach(cp->out.add(new String(Character.toChars(cp))));return out;}
     boolean commitBest(){List<String> options=zhuyinCandidates(composing.toString());if(options.isEmpty())return false;commit(options.get(0));return true;}
     void candidate(String s){TextView t=new TextView(this);t.setText(s);t.setTextSize(20);t.setGravity(Gravity.CENTER);t.setTextColor(panelTextColor());t.setPadding(dp(12),0,dp(12),0);candidates.addView(t,new LinearLayout.LayoutParams(-2,-1));t.setOnClickListener(v->commit(s));}
+    void qwen(){
+        if(!canVoice())return;
+        EditorInfo editorInfo=getCurrentInputEditorInfo();
+        if(editorInfo!=null&&(editorInfo.imeOptions&EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)!=0){
+            Toast.makeText(this,"此文字欄不啟用 AI 語音",Toast.LENGTH_SHORT).show();return;
+        }
+        if(qwenVoice!=null){
+            if(voicePanel!=null&&voicePanel.listening){qwenVoice.end();voicePanel.listening=false;voicePanel.waiting=true;voicePanel.status.setText("AI 語音：本機辨識中…");}
+            else stopSpeech();
+            return;
+        }
+        if(!QwenVoice.ready(this)){Toast.makeText(this,"請先至齒輪設定下載 AI 語音模型（約1GB）",Toast.LENGTH_LONG).show();return;}
+        if(QwenVoice.running.get()){Toast.makeText(this,"上一段 AI 語音尚在處理",Toast.LENGTH_SHORT).show();return;}
+        stopSpeech();
+        final VoicePanel p=panel();
+        final QwenVoice v=new QwenVoice();qwenVoice=v;
+        final int token=session;
+        final TranslationPanel target=translation;
+        final boolean message=target==null||target.editingMessage();
+        final Handler main=new Handler(Looper.getMainLooper());
+        final boolean traditional=pref.getBoolean("qwenTraditional",true);
+        p.listening=true;p.status.setText("AI 語音：準備錄音…（再按一次結束）");
+        v.record(getApplicationContext(),traditional,
+            status->main.post(()->{
+                if(qwenVoice==v&&voicePanel==p&&session==token&&isInputViewShown()){
+                    if(status.contains("辨識中")){p.listening=false;p.waiting=true;}
+                    p.status.setText(status);
+                }
+            }),
+            (result,error)->main.post(()->{
+                if(qwenVoice!=v||voicePanel!=p||session!=token||sensitive||!isInputViewShown())return;
+                p.listening=false;p.waiting=false;
+                if(error!=null){p.status.setText(error+"｜再按 AI 關閉");return;}
+                if(translation!=target||(target!=null&&target.editingMessage()!=message)){stopSpeech();return;}
+                p.status.setText("AI 語音完成｜點文字插入，再按 AI 取消");
+                p.partial(result);p.preview.setMaxLines(4);p.preview.setOnClickListener(view->{
+                    if(qwenVoice==v&&voicePanel==p&&session==token&&!sensitive&&isInputViewShown()&&translation==target&&(target==null||target.editingMessage()==message)){
+                        commit(result);stopSpeech();
+                    }
+                });
+            }));
+    }
     void releaseGoogle(){speechGeneration++;if(speech!=null){SpeechRecognizer x=speech;speech=null;try{x.cancel();x.destroy();}catch(RuntimeException ignored){}}}
-    void stopSpeech(){releaseGoogle();if(voicePanel!=null){if(voicePanel.getParent() instanceof ViewGroup)((ViewGroup)voicePanel.getParent()).removeView(voicePanel);voicePanel=null;}}
+    void stopSpeech(){if(qwenVoice!=null){qwenVoice.cancel();qwenVoice=null;}releaseGoogle();if(voicePanel!=null){if(voicePanel.getParent() instanceof ViewGroup)((ViewGroup)voicePanel.getParent()).removeView(voicePanel);voicePanel=null;}}
     boolean canVoice(){if(sensitive||!isInputViewShown()){return false;}if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){Toast.makeText(this,"請先在設定頁授予麥克風權限",0).show();return false;}return true;}
     VoicePanel panel(){if(voicePanel==null){stopSpeech();voicePanel=new VoicePanel();root.addView(voicePanel,Math.min(root.getChildCount(),translation==null?2:3),new LinearLayout.LayoutParams(-1,-2));}return voicePanel;}
     class VoicePanel extends LinearLayout{
@@ -223,5 +265,5 @@ public class RainbowIme extends InputMethodService {
         void result(String text){listening=false;waiting=false;if(text==null||text.trim().isEmpty()){error("未辨識到文字，請再按 Google 麥克風");return;}commit(text);stopSpeech();}
         void error(String message){releaseGoogle();listening=false;waiting=false;preview.setText("");preview.setVisibility(GONE);status.setText(message);}
     }
-    void voice(){if(!canVoice())return;VoicePanel p=panel();if(p.listening){p.listening=false;p.waiting=true;p.status.setText("辨識中…");if(speech!=null)speech.stopListening();return;}if(p.waiting)return;releaseGoogle();ComponentName google=null;for(ResolveInfo ri:getPackageManager().queryIntentServices(new Intent(RecognitionService.SERVICE_INTERFACE),0)){if(ri.serviceInfo!=null&&(ri.serviceInfo.packageName.equals("com.google.android.googlequicksearchbox")||ri.serviceInfo.packageName.equals("com.google.android.tts"))){google=new ComponentName(ri.serviceInfo.packageName,ri.serviceInfo.name);break;}}if(google==null){p.error("未找到可用 Google 語音服務");return;}final int token=speechGeneration,editor=session;try{speech=SpeechRecognizer.createSpeechRecognizer(this,google);p.listening=true;p.preview.setText("");p.preview.setVisibility(View.GONE);p.status.setText("Google 語音：請說話（再按麥克風結束）");speech.setRecognitionListener(new RecognitionListener(){boolean valid(){return token==speechGeneration&&editor==session&&voicePanel==p&&!sensitive&&isInputViewShown();}public void onReadyForSpeech(Bundle b){}public void onBeginningOfSpeech(){}public void onRmsChanged(float f){}public void onBufferReceived(byte[] b){}public void onEndOfSpeech(){if(valid()){p.listening=false;p.waiting=true;p.status.setText("等待辨識結果…");}}public void onError(int e){if(valid())p.error("Google 語音結束（"+e+"），請再按麥克風");}public void onResults(Bundle b){if(valid()){ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);p.result(a==null||a.isEmpty()?"":a.get(0));}}public void onPartialResults(Bundle b){if(valid()){ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);if(a!=null&&!a.isEmpty())p.partial(a.get(0));}}public void onEvent(int i,Bundle b){}});Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,translation!=null&&!translation.editingMessage()?translation.voiceLanguage():InternationalLayouts.TAGS[language]);i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);long delay=pref.getInt("voiceSilence",4000);i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,delay);i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,delay);i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,Math.min(delay,3000));speech.startListening(i);}catch(RuntimeException ex){releaseGoogle();p.error("Google 語音無法啟動");}}
+    void voice(){if(!canVoice())return;if(qwenVoice!=null)stopSpeech();VoicePanel p=panel();if(p.listening){p.listening=false;p.waiting=true;p.status.setText("辨識中…");if(speech!=null)speech.stopListening();return;}if(p.waiting)return;releaseGoogle();ComponentName google=null;for(ResolveInfo ri:getPackageManager().queryIntentServices(new Intent(RecognitionService.SERVICE_INTERFACE),0)){if(ri.serviceInfo!=null&&(ri.serviceInfo.packageName.equals("com.google.android.googlequicksearchbox")||ri.serviceInfo.packageName.equals("com.google.android.tts"))){google=new ComponentName(ri.serviceInfo.packageName,ri.serviceInfo.name);break;}}if(google==null){p.error("未找到可用 Google 語音服務");return;}final int token=speechGeneration,editor=session;try{speech=SpeechRecognizer.createSpeechRecognizer(this,google);p.listening=true;p.preview.setText("");p.preview.setVisibility(View.GONE);p.status.setText("Google 語音：請說話（再按麥克風結束）");speech.setRecognitionListener(new RecognitionListener(){boolean valid(){return token==speechGeneration&&editor==session&&voicePanel==p&&!sensitive&&isInputViewShown();}public void onReadyForSpeech(Bundle b){}public void onBeginningOfSpeech(){}public void onRmsChanged(float f){}public void onBufferReceived(byte[] b){}public void onEndOfSpeech(){if(valid()){p.listening=false;p.waiting=true;p.status.setText("等待辨識結果…");}}public void onError(int e){if(valid())p.error("Google 語音結束（"+e+"），請再按麥克風");}public void onResults(Bundle b){if(valid()){ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);p.result(a==null||a.isEmpty()?"":a.get(0));}}public void onPartialResults(Bundle b){if(valid()){ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);if(a!=null&&!a.isEmpty())p.partial(a.get(0));}}public void onEvent(int i,Bundle b){}});Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,translation!=null&&!translation.editingMessage()?translation.voiceLanguage():InternationalLayouts.TAGS[language]);i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);long delay=pref.getInt("voiceSilence",4000);i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,delay);i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,delay);i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,Math.min(delay,3000));speech.startListening(i);}catch(RuntimeException ex){releaseGoogle();p.error("Google 語音無法啟動");}}
 }
