@@ -12,7 +12,7 @@ public class SettingsActivity extends Activity {
     SharedPreferences p;
     @Override public void onCreate(Bundle b) { super.onCreate(b); p=getSharedPreferences("style",0);
         ScrollView scroll=new ScrollView(this); LinearLayout l=new LinearLayout(this); l.setOrientation(1); l.setPadding(24,24,24,24); scroll.addView(l); setContentView(scroll);
-        TextView title=new TextView(this); title.setText("七彩注音輸入法 V1.0 TEST11\n獨立鍵盤原型・繁體中文"); title.setTextSize(24); l.addView(title);
+        TextView title=new TextView(this); title.setText("七彩注音輸入法 V1.0 TEST12\n獨立鍵盤原型・繁體中文"); title.setTextSize(24); l.addView(title);
         button(l,"1. 啟用七彩注音輸入法",()->startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)));
         button(l,"2. 切換目前輸入法",()->((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showInputMethodPicker());
         toggle(l,"整體七彩外框","outer",true); toggle(l,"個別按鍵七彩外框","keys",true); toggle(l,"按鍵音效","sound",false); seek(l,"音效音量（受系統音效設定影響）","soundVolume",0,100,60); toggle(l,"按鍵震動","vibration",false); seek(l,"震動時間（毫秒）","vibrationMs",5,60,18); seek(l,"震動強度（硬體支援時）","vibrationStrength",1,100,50);
@@ -21,7 +21,7 @@ public class SettingsActivity extends Activity {
         TextView tips=new TextView(this);tips.setText("配色及尺寸設定於重新叫出鍵盤時套用。白色主題建議關閉七彩文字；開啟獨立自訂整片鍵盤背景即可保留現有按鍵皮膚，單獨更換整片底色。自訂按鍵色需選自訂主題。⋯ 開啟游標、全選、快速標點；表情頁可切換六類 Unicode 表情／顏文字。");l.addView(tips);
         seek(l,"內螢幕手寫區高度（%）","handHeightInner",80,200,p.getInt("handHeight",130)); seek(l,"外螢幕手寫區高度（%）","handHeightOuter",80,175,p.getInt("handHeight",130)); toggle(l,"手寫辨識成功後自動清除筆跡（保留候選字）","handAutoClear",true); seek(l,"停筆後自動辨識時間（毫秒）","handIdle",400,1800,800); seek(l,"手寫區外框粗細（dp）","handBorder",1,10,4); toggle(l,"七彩手寫筆跡","inkRainbow",true); seek(l,"手寫筆跡粗細","inkWidth",2,12,5); seek(l,"手寫固定色相","inkHue",0,359,180);
         TextView intl=new TextView(this);intl.setText("國際鍵盤：點地球切換 12 種語言。變音鍵提供額外字元；日韓尚未整合完整組字／轉換引擎。Google 翻譯：在鍵盤按翻譯，選原文與譯文語言，在鍵盤上方小型翻譯欄輸入草稿，停頓後自動預覽，按插入譯文才寫入聊天框。插入後自動切至訊息編輯；點原文框或編輯切換鈕可回到原文，退格與長按刪除只作用在目前編輯目標。首次下載模型需網路，中文模型不區分繁簡。草稿不保存，不讀取聊天紀錄或剪貼簿。\n翻譯技術由 Google 提供。");l.addView(intl);
-        TextView info=new TextView(this); info.setText("語音：只在主動按麥克風時啟動 Google 語音服務（若已安裝且可用）。語音可能由該服務傳送至雲端。手寫：Google 台灣中文模型需先主動下載，完成後筆跡在裝置上辨識。Google 語音辨識完成後自動插入目前文字欄，翻譯開啟時則填入原文草稿；再按麥克風可結束錄音。翻譯：選語言後可直接按下載（不需輸入文字），也可按翻譯下載所需模型；支援行動網路，模型就緒後在裝置端翻譯。此原型只有少量內建注音候選字，未接 Rime 完整詞庫。請勿用於正式輸入或輸入敏感資料測試。"); l.addView(info);
+        TextView info=new TextView(this); info.setText("語音：只在主動按麥克風時啟動 Google 語音服務（若已安裝且可用）。語音可能由該服務傳送至雲端。手寫：Google 台灣中文模型需先主動下載，完成後筆跡在裝置上辨識。Google 語音辨識完成後自動插入目前文字欄，翻譯開啟時則填入原文草稿；再按麥克風可結束錄音。翻譯：選語言後可直接按下載（不需輸入文字），也可按翻譯下載所需模型；支援行動網路，模型就緒後在裝置端翻譯。已加入小麥注音離線字詞資料；目前支援單字及最多四字的詞組查詢，非完整 Rime 引擎。請勿用於正式輸入或輸入敏感資料測試。"); l.addView(info);
         seek(l,"Google 語音停頓等待（毫秒；視服務支援）","voiceSilence",1500,8000,4000);
         seek(l,"翻譯按鈕大小（%）","translateButtonScale",65,110,80);
         button(l,"授予語音麥克風權限（選用）",()->requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},1));

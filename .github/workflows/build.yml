@@ -1,4 +1,4 @@
-name: Build RainbowZhuyin TEST11
+name: Build RainbowZhuyin TEST12
 on:
   workflow_dispatch:
   push:
@@ -28,9 +28,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Build offline Zhuyin dictionary
+        run: |
+          git init "$RUNNER_TEMP/mcbopomofo"
+          git -C "$RUNNER_TEMP/mcbopomofo" fetch --depth=1 https://github.com/openvanilla/McBopomofo.git b9487570054bda879448a53b2cb05cd0c68186ee
+          git -C "$RUNNER_TEMP/mcbopomofo" checkout --detach FETCH_HEAD
+          python3 tools/build_zhuyin.py "$RUNNER_TEMP/mcbopomofo" app/src/main/assets
       - run: gradle :app:assembleDebug --no-daemon
-      - run: cp app/build/outputs/apk/debug/app-debug.apk RainbowZhuyin-V1.0-TEST11.apk
+      - run: cp app/build/outputs/apk/debug/app-debug.apk RainbowZhuyin-V1.0-TEST12.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: RainbowZhuyin-V1.0-TEST11
-          path: RainbowZhuyin-V1.0-TEST11.apk
+          name: RainbowZhuyin-V1.0-TEST12
+          path: RainbowZhuyin-V1.0-TEST12.apk
