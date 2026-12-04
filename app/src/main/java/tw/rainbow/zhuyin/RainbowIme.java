@@ -223,7 +223,7 @@ public class RainbowIme extends InputMethodService {
             else stopSpeech();
             return;
         }
-        if(!QwenVoice.ready(this)){Toast.makeText(this,"請先至齒輪設定下載 AI 語音模型（約1GB）",Toast.LENGTH_LONG).show();return;}
+        if(!QwenVoice.ready(this)){Toast.makeText(this,"請先至齒輪設定下載 AI 語音模型（約240MB）",Toast.LENGTH_LONG).show();return;}
         if(QwenVoice.running.get()){Toast.makeText(this,"上一段 AI 語音尚在處理",Toast.LENGTH_SHORT).show();return;}
         stopSpeech();
         final VoicePanel p=panel();
@@ -233,7 +233,7 @@ public class RainbowIme extends InputMethodService {
         final boolean message=target==null||target.editingMessage();
         final Handler main=new Handler(Looper.getMainLooper());
         final boolean traditional=pref.getBoolean("qwenTraditional",true);
-        p.listening=true;p.status.setText("AI 語音：準備錄音…（再按一次結束）");
+        p.listening=true;p.status.setText("AI 語音：準備錄音…（停頓2秒自動結束）");
         v.record(getApplicationContext(),traditional,
             status->main.post(()->{
                 if(qwenVoice==v&&voicePanel==p&&session==token&&isInputViewShown()){
@@ -244,7 +244,7 @@ public class RainbowIme extends InputMethodService {
             (result,error)->main.post(()->{
                 if(qwenVoice!=v||voicePanel!=p||session!=token||sensitive||!isInputViewShown())return;
                 p.listening=false;p.waiting=false;
-                if(error!=null){p.status.setText(error+"｜再按 AI 關閉");return;}
+                if(error!=null){qwenVoice=null;p.status.setText(error+"｜再按 AI 重試");return;}
                 if(translation!=target||(target!=null&&target.editingMessage()!=message)){stopSpeech();return;}
                 p.status.setText("AI 語音完成｜點文字插入，再按 AI 取消");
                 p.partial(result);p.preview.setMaxLines(4);p.preview.setOnClickListener(view->{
