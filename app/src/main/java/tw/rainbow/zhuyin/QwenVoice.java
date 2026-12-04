@@ -105,19 +105,27 @@ final class QwenVoice {
                 if(Math.sqrt(sum/count)<0.001)throw new IOException("未偵測到聲音");
                 progress.show("AI 語音：本機辨識中…");
                 File root=dir(context);
-                OfflineQwen3AsrModelConfig q=OfflineQwen3AsrModelConfig.builder()
-                    .setConvFrontend(new File(root,FILES[0]).getAbsolutePath())
-                    .setEncoder(new File(root,FILES[1]).getAbsolutePath())
-                    .setDecoder(new File(root,FILES[2]).getAbsolutePath())
-                    .setTokenizer(new File(root,"tokenizer").getAbsolutePath())
-                    .setMaxNewTokens(256).setMaxTotalLen(512).build();
-                OfflineModelConfig model=OfflineModelConfig.builder().setQwen3Asr(q).setNumThreads(4).setProvider("cpu").setDebug(false).build();
-                OfflineRecognizerConfig cfg=OfflineRecognizerConfig.builder().setFeatureConfig(FeatureConfig.builder().setSampleRate(RATE).setFeatureDim(128).build()).setOfflineModelConfig(model).setDecodingMethod("greedy_search").build();
+                OfflineQwen3AsrModelConfig q=new OfflineQwen3AsrModelConfig();
+                q.setConvFrontend(new File(root,FILES[0]).getAbsolutePath());
+                q.setEncoder(new File(root,FILES[1]).getAbsolutePath());
+                q.setDecoder(new File(root,FILES[2]).getAbsolutePath());
+                q.setTokenizer(new File(root,"tokenizer").getAbsolutePath());
+                q.setMaxNewTokens(256);
+                q.setMaxTotalLen(512);
+                OfflineModelConfig model=new OfflineModelConfig();
+                model.setQwen3Asr(q);
+                model.setNumThreads(4);
+                model.setProvider("cpu");
+                model.setDebug(false);
+                OfflineRecognizerConfig cfg=new OfflineRecognizerConfig();
+                cfg.setFeatConfig(new FeatureConfig(RATE,80,0.0f));
+                cfg.setModelConfig(model);
+                cfg.setDecodingMethod("greedy_search");
                 OfflineRecognizer recognizer=null;OfflineStream stream=null;
                 float[] audio=Arrays.copyOf(data,count);
                 try{
                     if(cancel)return;
-                    recognizer=new OfflineRecognizer(cfg);
+                    recognizer=new OfflineRecognizer(null,cfg);
                     if(cancel)return;
                     stream=recognizer.createStream();
                     stream.acceptWaveform(audio,RATE);
