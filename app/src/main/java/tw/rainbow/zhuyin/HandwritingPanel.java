@@ -25,9 +25,7 @@ final class HandwritingPanel extends LinearLayout {
     private final Runnable autoRecognize=()->recognize();
     HandwritingPanel(RainbowIme ime) {
         super(ime); this.ime=ime; session=ime.session; setOrientation(VERTICAL);
-        LinearLayout tools=ime.row(); addView(tools,new LayoutParams(-1,ime.dp(34)));
-        ime.add(tools,"Google 手寫",2,38,()->prepare(true));
-        status=new TextView(ime);status.setTextColor(ime.panelTextColor());status.setTextSize(13);status.setGravity(Gravity.CENTER);addView(status,new LayoutParams(-1,ime.dp(21)));
+        status=new TextView(ime);status.setTextColor(ime.panelTextColor());status.setTextSize(13);status.setGravity(Gravity.CENTER);status.setVisibility(GONE);addView(status,new LayoutParams(-1,ime.dp(21)));
         HorizontalScrollView scroll=new HorizontalScrollView(ime);results=ime.row();scroll.addView(results);addView(scroll,new LayoutParams(-1,ime.dp(35)));
         // Independent foldable handwriting sizes, preserving the legacy outer setting.
         boolean inner=ime.inner();
@@ -39,26 +37,27 @@ final class HandwritingPanel extends LinearLayout {
         ime.add(controls,"清除",1,40,()->clear());ime.add(controls,"退一筆",1,40,()->{pad.undo();changed();});ime.add(controls,"辨識",1,40,()->recognize());ime.add(controls,"下載模型",1.5f,40,()->prepare(true));
         prepare(false);
     }
+    private void showStatus(String message){status.setText(message);status.setVisibility(message.isEmpty()?GONE:VISIBLE);}
     private boolean active(){return !disposed && session==ime.session && !ime.sensitive && ime.mode==RainbowIme.Mode.HAND;}
     private void prepare(boolean allowDownload){
         if(!active()||downloading)return;
         try {
-            if(model==null){DigitalInkRecognitionModelIdentifier id=DigitalInkRecognitionModelIdentifier.fromLanguageTag("zh-Hani-TW");if(id==null){status.setText("找不到台灣中文手寫模型");return;} model=DigitalInkRecognitionModel.builder(id).build();}
-            if(ready){status.setText("Google 繁體手寫已就緒");return;}
-            status.setText("檢查手寫模型…");
-            RemoteModelManager.getInstance().isModelDownloaded(model).addOnSuccessListener(found->{if(!active())return;if(found){initRecognizer();}else if(allowDownload){download();}else status.setText("首次使用請點下載模型（需網路）");}).addOnFailureListener(e->{if(active())status.setText("模型檢查失敗，請重試");});
-        } catch(Exception e){status.setText("手寫引擎初始化失敗");}
+            if(model==null){DigitalInkRecognitionModelIdentifier id=DigitalInkRecognitionModelIdentifier.fromLanguageTag("zh-Hani-TW");if(id==null){showStatus("找不到台灣中文手寫模型");return;} model=DigitalInkRecognitionModel.builder(id).build();}
+            if(ready){showStatus("");return;}
+            showStatus("檢查手寫模型…");
+            RemoteModelManager.getInstance().isModelDownloaded(model).addOnSuccessListener(found->{if(!active())return;if(found){initRecognizer();}else if(allowDownload){download();}else showStatus("首次使用請點下載模型（需網路）");}).addOnFailureListener(e->{if(active())showStatus("模型檢查失敗，請重試");});
+        } catch(Exception e){showStatus("手寫引擎初始化失敗");}
     }
-    private void download(){if(downloading)return;downloading=true;status.setText("下載 Google 台灣中文模型中…");RemoteModelManager.getInstance().download(model,new DownloadConditions.Builder().build()).addOnSuccessListener(v->{downloading=false;if(active())initRecognizer();}).addOnFailureListener(e->{downloading=false;if(active())status.setText("下載失敗，請確認網路後重試");});}
-    private void initRecognizer(){try{if(recognizer==null)recognizer=DigitalInkRecognition.getClient(DigitalInkRecognizerOptions.builder(model).build());ready=true;status.setText("Google 繁體手寫：請書寫");if(!pad.strokes.isEmpty())recognize();}catch(RuntimeException e){status.setText("無法啟動手寫模型");}}
+    private void download(){if(downloading)return;downloading=true;showStatus("下載 Google 台灣中文模型中…");RemoteModelManager.getInstance().download(model,new DownloadConditions.Builder().build()).addOnSuccessListener(v->{downloading=false;if(active())initRecognizer();}).addOnFailureListener(e->{downloading=false;if(active())showStatus("下載失敗，請確認網路後重試");});}
+    private void initRecognizer(){try{if(recognizer==null)recognizer=DigitalInkRecognition.getClient(DigitalInkRecognizerOptions.builder(model).build());ready=true;showStatus("");if(!pad.strokes.isEmpty())recognize();}catch(RuntimeException e){showStatus("無法啟動手寫模型");}}
     private void changed(){revision++;results.removeAllViews();handler.removeCallbacks(autoRecognize);if(ready&&!pad.strokes.isEmpty())handler.postDelayed(autoRecognize,ime.pref.getInt("handIdle",800));}
-    private void clear(){pad.reset();changed();status.setText(ready?"Google 繁體手寫：請書寫":"請先下載手寫模型");}
+    private void clear(){pad.reset();changed();showStatus(ready?"":"請先下載手寫模型");}
     private void recognize(){
         if(!active()||pad.current!=null)return;
-        handler.removeCallbacks(autoRecognize);if(!ready||recognizer==null){status.setText("請先下載手寫模型");return;}if(pad.strokes.isEmpty())return;
+        handler.removeCallbacks(autoRecognize);if(!ready||recognizer==null){showStatus("請先下載手寫模型");return;}if(pad.strokes.isEmpty())return;
         Ink.Builder builder=Ink.builder();for(ArrayList<Ink.Point> points:pad.strokes){Ink.Stroke.Builder stroke=Ink.Stroke.builder();for(Ink.Point point:points)stroke.addPoint(point);builder.addStroke(stroke.build());}
-        final int token=++revision;status.setText("辨識中…");results.removeAllViews();
-        recognizer.recognize(builder.build()).addOnSuccessListener(r->{if(!active()||token!=revision)return;status.setText(r.getCandidates().isEmpty()?"未辨識，請重寫":"請選擇候選字");if(!r.getCandidates().isEmpty()&&ime.pref.getBoolean("handAutoClear",true))pad.reset();int count=0;for(var c:r.getCandidates()){if(count++>=10)break;String word=c.getText();TextView t=new TextView(ime);t.setText(word);t.setTextColor(ime.panelTextColor());t.setTextSize(23);t.setGravity(Gravity.CENTER);t.setPadding(ime.dp(14),0,ime.dp(14),0);results.addView(t,new LayoutParams(-2,-1));t.setOnClickListener(v->{if(active()&&token==revision){ime.commit(word);clear();}});}}).addOnFailureListener(e->{if(active()&&token==revision)status.setText("辨識失敗，請重試");});
+        final int token=++revision;showStatus("辨識中…");results.removeAllViews();
+        recognizer.recognize(builder.build()).addOnSuccessListener(r->{if(!active()||token!=revision)return;showStatus(r.getCandidates().isEmpty()?"未辨識，請重寫":"");if(!r.getCandidates().isEmpty()&&ime.pref.getBoolean("handAutoClear",true))pad.reset();int count=0;for(var c:r.getCandidates()){if(count++>=10)break;String word=c.getText();TextView t=new TextView(ime);t.setText(word);t.setTextColor(ime.panelTextColor());t.setTextSize(23);t.setGravity(Gravity.CENTER);t.setPadding(ime.dp(14),0,ime.dp(14),0);results.addView(t,new LayoutParams(-2,-1));t.setOnClickListener(v->{if(active()&&token==revision){ime.commit(word);clear();}});}}).addOnFailureListener(e->{if(active()&&token==revision)showStatus("辨識失敗，請重試");});
     }
     void dispose(){disposed=true;revision++;handler.removeCallbacksAndMessages(null);pad.reset();results.removeAllViews();if(recognizer!=null){recognizer.close();recognizer=null;}}
     private final class Pad extends View {
