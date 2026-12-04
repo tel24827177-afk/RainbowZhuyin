@@ -27,7 +27,6 @@ final class HandwritingPanel extends LinearLayout {
         super(ime); this.ime=ime; session=ime.session; setOrientation(VERTICAL);
         LinearLayout tools=ime.row(); addView(tools,new LayoutParams(-1,ime.dp(34)));
         ime.add(tools,"Google 手寫",2,38,()->prepare(true));
-        ime.add(tools,"百度手寫",2,38,()->Toast.makeText(ime,"百度即時筆跡引擎尚未取得官方接入方式",Toast.LENGTH_LONG).show());
         status=new TextView(ime);status.setTextColor(ime.panelTextColor());status.setTextSize(13);status.setGravity(Gravity.CENTER);addView(status,new LayoutParams(-1,ime.dp(21)));
         HorizontalScrollView scroll=new HorizontalScrollView(ime);results=ime.row();scroll.addView(results);addView(scroll,new LayoutParams(-1,ime.dp(35)));
         pad=new Pad();addView(pad,new LayoutParams(-1,ime.dp(Math.max(85,Math.min(Math.round((ime.getResources().getConfiguration().screenWidthDp>=600?205:225)*ime.pref.getInt("handHeight",130)/100f),ime.getResources().getConfiguration().screenHeightDp-(ime.translation!=null?355:215))))));

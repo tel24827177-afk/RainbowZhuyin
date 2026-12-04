@@ -1,4 +1,4 @@
-name: Build RainbowZhuyin TEST08
+name: Build RainbowZhuyin TEST09
 on:
   workflow_dispatch:
   push:
@@ -29,8 +29,8 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: gradle :app:assembleDebug --no-daemon
-      - run: cp app/build/outputs/apk/debug/app-debug.apk RainbowZhuyin-V1.0-TEST08.apk
+      - run: cp app/build/outputs/apk/debug/app-debug.apk RainbowZhuyin-V1.0-TEST09.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: RainbowZhuyin-V1.0-TEST08
-          path: RainbowZhuyin-V1.0-TEST08.apk
+          name: RainbowZhuyin-V1.0-TEST09
+          path: RainbowZhuyin-V1.0-TEST09.apk
