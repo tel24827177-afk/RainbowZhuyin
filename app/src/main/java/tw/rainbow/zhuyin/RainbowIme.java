@@ -15,38 +15,43 @@ import java.util.*;
 public class RainbowIme extends InputMethodService {
     enum Mode { ZH, EN, NUM, SYMBOL, EMOJI, HAND, INTL, LANG, ACCENT, MORE }
     Mode mode=Mode.ZH, lastLetters=Mode.ZH; int language=0; TranslationPanel translation; boolean caps=false, sensitive=false; int emojiPage=0; int symbolPage=0;
-    LinearLayout root, candidates; StringBuilder composing=new StringBuilder();
+    LinearLayout root, candidates; FrameLayout keyboardHost; final ArrayList<View> keyRows=new ArrayList<>();
+    ResizeOverlay resizeOverlay; boolean resizing=false; String resizeProfile;
+    int draftHeight,draftWidth,draftX,draftY;
+    StringBuilder composing=new StringBuilder();
     HandwritingPanel handwriting; SpeechRecognizer speech; VoicePanel voicePanel; int speechGeneration=0; int session=0; int selectionStart=-1,selectionEnd=-1; SharedPreferences pref; final Map<String,String> dict=new HashMap<>(); volatile ZhuyinLexicon lexicon;
     @Override public void onCreate(){super.onCreate();pref=getSharedPreferences("style",0);language=Math.max(0,Math.min(InternationalLayouts.NAMES.length-1,pref.getInt("language",0)));lastLetters=language==0?Mode.ZH:language==1?Mode.EN:Mode.INTL;
         String[] data={"ㄋㄧˇ=你妳擬","ㄋㄧ=你妳","ㄏㄠˇ=好","ㄏㄠ=好號","ㄨㄛˇ=我","ㄨㄛ=我","ㄕˋ=是事市式試","ㄕ=是十時","ㄉㄜ˙=的得地","ㄉㄜ=的得地","ㄗㄞˋ=在再","ㄗㄞ=在再","ㄐㄧㄢˋ=見件建","ㄒㄧㄝˋ=謝卸","ㄒㄧㄝ=些謝","ㄇㄚ˙=嗎嘛","ㄇㄚ=嗎媽","ㄏㄣˇ=很","ㄏㄣ=很","ㄉㄨㄛ=多","ㄅㄨˋ=不步部","ㄅㄨ=不布","ㄧ=一衣依","ㄦˋ=二","ㄙㄢ=三","ㄓㄨㄥ=中鐘","ㄨㄣˊ=文聞","ㄊㄞˊ=台臺","ㄨㄢ=灣彎","ㄇㄠ=貓","ㄍㄨㄥ=工公功","ㄙ=司思","ㄏㄨㄟˋ=會匯","ㄊㄧㄢ=天","ㄐㄧㄣ=今金","ㄑㄧㄥˇ=請","ㄒㄧㄤˇ=想響","ㄔㄧ=吃","ㄈㄢˋ=飯犯","ㄎㄜˇ=可","ㄧˇ=以已","ㄌㄜ˙=了","ㄌㄜ=了樂","ㄧㄡˇ=有友","ㄇㄟˊ=沒梅","ㄕㄨㄟˇ=水","ㄒㄧㄣ=心新","ㄖㄣˊ=人仁","ㄏㄨㄚˋ=話畫","ㄉㄚˋ=大","ㄒㄧㄠˇ=小","ㄉㄧㄢˋ=電店","ㄏㄠˋ=號","ㄎㄨㄞˋ=快塊","ㄌㄞˊ=來","ㄑㄩˋ=去","ㄗㄡˇ=走","ㄋㄧㄠˇ=鳥","ㄨㄣˋ=問"}; for(String s:data){String[] t=s.split("=");dict.put(t[0],t[1]);} new Thread(()->{try{lexicon=ZhuyinLexicon.load(this);new Handler(Looper.getMainLooper()).post(()->{if(isInputViewShown())refreshCandidates();});}catch(java.io.IOException e){android.util.Log.e("RainbowZhuyin","Offline lexicon unavailable",e);}},"zhuyin-dictionary").start();}
     boolean inner(){return getResources().getConfiguration().screenWidthDp>=600;}
     int sizePref(String key,int fallback){return pref.getInt(key+(inner()?"Inner":"Outer"),fallback);}
-    @Override public View onCreateInputView(){build();return root;}
+    @Override public View onCreateInputView(){build();return keyboardHost;}
     @Override public boolean onEvaluateFullscreenMode(){return false;}
     @Override public void onStartInput(EditorInfo e,boolean restarting){super.onStartInput(e,restarting);selectionStart=e.initialSelStart;selectionEnd=e.initialSelEnd;session++;stopSpeech();closeHandwriting();closeTranslation();composing.setLength(0);int c=e.inputType&InputType.TYPE_MASK_CLASS;int v=e.inputType&InputType.TYPE_MASK_VARIATION;sensitive=(c==InputType.TYPE_CLASS_TEXT&&(v==InputType.TYPE_TEXT_VARIATION_PASSWORD||v==InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD||v==InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD))||(c==InputType.TYPE_CLASS_NUMBER&&v==InputType.TYPE_NUMBER_VARIATION_PASSWORD);mode=c==InputType.TYPE_CLASS_NUMBER||c==InputType.TYPE_CLASS_PHONE?Mode.NUM:sensitive?Mode.EN:lastLetters;}
     @Override public void onUpdateSelection(int oldStart,int oldEnd,int newStart,int newEnd,int candidatesStart,int candidatesEnd){super.onUpdateSelection(oldStart,oldEnd,newStart,newEnd,candidatesStart,candidatesEnd);selectionStart=newStart;selectionEnd=newEnd;}
-    @Override public void onStartInputView(EditorInfo e,boolean r){super.onStartInputView(e,r);build();setInputView(root);}
-    @Override public void onFinishInputView(boolean f){stopSpeech();closeHandwriting();closeTranslation();session++;super.onFinishInputView(f);}
-    @Override public void onFinishInput(){stopSpeech();closeHandwriting();closeTranslation();session++;composing.setLength(0);super.onFinishInput();}
-    @Override public void onDestroy(){stopSpeech();closeHandwriting();closeTranslation();super.onDestroy();}
+    @Override public void onStartInputView(EditorInfo e,boolean r){super.onStartInputView(e,r);build();setInputView(keyboardHost);}
+    @Override public void onFinishInputView(boolean f){cancelResize();stopSpeech();closeHandwriting();closeTranslation();session++;super.onFinishInputView(f);}
+    @Override public void onFinishInput(){cancelResize();stopSpeech();closeHandwriting();closeTranslation();session++;composing.setLength(0);super.onFinishInput();}
+    @Override public void onDestroy(){cancelResize();stopSpeech();closeHandwriting();closeTranslation();super.onDestroy();}
     int dp(float a){return Math.round(a*getResources().getDisplayMetrics().density);}
     LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setOrientation(0);l.setGravity(Gravity.CENTER);return l;}
     void closeHandwriting(){if(handwriting!=null){handwriting.dispose();handwriting=null;}}
     void closeTranslation(){if(translation!=null){translation.dispose();translation=null;}}
-    void build(){closeHandwriting();root=new LinearLayout(this){final Paint p=new Paint(3);@Override protected void dispatchDraw(Canvas c){super.dispatchDraw(c);if(pref.getBoolean("outer",true)){float w=dp(pref.getInt("width",2));p.setShader(new SweepGradient(getWidth()/2f,getHeight()/2f,new int[]{hue(0),hue(60),hue(120),hue(180),hue(240),hue(300),hue(0)},null));p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(w);c.drawRoundRect(w/2,w/2,getWidth()-w/2,getHeight()-w/2,dp(8),dp(8),p);p.setShader(null);}if(pref.getBoolean("rainbowBorder",true)&&pref.getInt("speed",4)>0)postInvalidateDelayed(45);}};root.setOrientation(1);root.setBackgroundColor(backgroundColor());int inset=Math.max(dp(3),Math.round(getResources().getDisplayMetrics().widthPixels*(100-sizePref("areaWidth",pref.getInt("keyAreaWidth",100)))/200f));root.setPadding(inset,dp(3),inset,dp(sizePref("bottomSpace",3)));
+    void build(){cancelResize();closeHandwriting();keyRows.clear();root=new LinearLayout(this){final Paint p=new Paint(3);@Override protected void dispatchDraw(Canvas c){super.dispatchDraw(c);if(pref.getBoolean("outer",true)){float w=dp(pref.getInt("width",2));p.setShader(new SweepGradient(getWidth()/2f,getHeight()/2f,new int[]{hue(0),hue(60),hue(120),hue(180),hue(240),hue(300),hue(0)},null));p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(w);c.drawRoundRect(w/2,w/2,getWidth()-w/2,getHeight()-w/2,dp(8),dp(8),p);p.setShader(null);}if(pref.getBoolean("rainbowBorder",true)&&pref.getInt("speed",4)>0)postInvalidateDelayed(45);}};root.setOrientation(1);root.setBackgroundColor(backgroundColor());root.setPadding(dp(3),dp(3),dp(3),dp(sizePref("bottomSpace",3)));
         if(translation!=null&&!sensitive){if(translation.getParent() instanceof ViewGroup)((ViewGroup)translation.getParent()).removeView(translation);root.addView(translation,new LinearLayout.LayoutParams(-1,-2));}
         LinearLayout tool=row();root.addView(tool);add(tool,"⚙",1,34,()->{Intent i=new Intent(this,SettingsActivity.class);i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(i);});add(tool,"🌐",1,34,()->{if(!sensitive)switchMode(Mode.LANG);});add(tool,"翻譯",1.4f,34,()->toggleTranslation());add(tool,"☺",1,34,()->switchMode(Mode.EMOJI));add(tool,"手寫",1.3f,34,()->{if(sensitive)Toast.makeText(this,"密碼欄不啟用手寫",0).show();else switchMode(mode==Mode.HAND?lastLetters:Mode.HAND);});add(tool,"Google 🎙",2,34,()->voice());add(tool,"⋯",.9f,34,()->switchMode(Mode.MORE));add(tool,"⌄",.8f,34,()->requestHideSelf(0));
         HorizontalScrollView sc=new HorizontalScrollView(this);sc.setHorizontalScrollBarEnabled(false);candidates=row();sc.addView(candidates);root.addView(sc,new LinearLayout.LayoutParams(-1,dp(translation!=null||mode==Mode.HAND?0:40)));refreshCandidates();if(voicePanel!=null){if(voicePanel.getParent() instanceof ViewGroup)((ViewGroup)voicePanel.getParent()).removeView(voicePanel);root.addView(voicePanel,new LinearLayout.LayoutParams(-1,-2));}
 
-        int h=Math.max(24,Math.round((inner()?45:49)*sizePref("height",pref.getInt("height",100))/100f));int screen=getResources().getConfiguration().screenHeightDp;h=Math.max(24,Math.min(h,(screen-(translation!=null?180:100))/6));
+        int h=keyHeight(sizePref("height",pref.getInt("height",100)));
         if(mode==Mode.LANG){for(int i=0;i<InternationalLayouts.NAMES.length;i+=3){LinearLayout r=row();root.addView(r,new LinearLayout.LayoutParams(-1,dp(42)));for(int k=i;k<Math.min(i+3,InternationalLayouts.NAMES.length);k++){final int idx=k;add(r,InternationalLayouts.NAMES[k],1,42,()->selectLanguage(idx));}}bottom(new String[]{"返回"},new float[]{1},h);}
         else if(mode==Mode.INTL||mode==Mode.ACCENT){for(String a:mode==Mode.ACCENT?InternationalLayouts.extras(language,caps):InternationalLayouts.rows(language,caps))letters(a,h);bottom(new String[]{"⇧",mode==Mode.ACCENT?"字母":"變音","123","空白","符","⌫","↵"},new float[]{1,1.2f,1,3,1,1,1},h);}
         else if(mode==Mode.HAND){handwriting=new HandwritingPanel(this);root.addView(handwriting,new LinearLayout.LayoutParams(-1,-2));bottom(new String[]{"返回","空白","⌫","↵"},new float[]{1,3,1,1},h);}
         else if(mode==Mode.ZH){for(String s:new String[]{"ㄅㄉˇˋㄓˊ˙ㄚㄞㄢ","ㄆㄊㄍㄐㄔㄗㄧㄛㄟㄣ","ㄇㄋㄎㄑㄕㄘㄨㄜㄠㄤ","ㄈㄌㄏㄒㄖㄙㄩㄝㄡㄥ"})letters(s,h);bottom(new String[]{"123","中/英","符","。","空白","ㄦ","⌫","↵"},new float[]{1,1,1,1,2.5f,1,1.3f,1.3f},h);}
         else if(mode==Mode.EN){letters(caps?"QWERTYUIOP":"qwertyuiop",h);letters(caps?"ASDFGHJKL":"asdfghjkl",h);bottom(new String[]{"⇧",caps?"Z":"z",caps?"X":"x",caps?"C":"c",caps?"V":"v",caps?"B":"b",caps?"N":"n",caps?"M":"m","⌫"},new float[]{1.4f,1,1,1,1,1,1,1,1.4f},h);bottom(new String[]{"123","中/英","abc","空白",".","符","↵"},new float[]{1.3f,1,1,2.6f,1,1,1.3f},h);}
         else if(mode==Mode.NUM){for(String s:new String[]{"+123⌫","-456@","×789.","/ 0符↵"})letters(s,h);bottom(new String[]{"返回"},new float[]{1},h);}
-        else if(mode==Mode.SYMBOL){for(String a:EXTRA_SYMBOLS[symbolPage])letters(a,h);LinearLayout nav=row();root.addView(nav,new LinearLayout.LayoutParams(-1,dp(h)));add(nav,"返回",1, h,()->switchMode(lastLetters));add(nav,"符號 "+(symbolPage+1)+"/3",2,h,()->{symbolPage=(symbolPage+1)%EXTRA_SYMBOLS.length;build();setInputView(root);});add(nav,"空白",2,h,()->key("空白"));add(nav,"⌫",1,h,()->key("⌫"));add(nav,"↵",1,h,()->key("↵"));}
+        else if(mode==Mode.SYMBOL){for(String a:EXTRA_SYMBOLS[symbolPage])letters(a,h);LinearLayout nav=row();root.addView(nav,new LinearLayout.LayoutParams(-1,dp(h)));add(nav,"返回",1, h,()->switchMode(lastLetters));add(nav,"符號 "+(symbolPage+1)+"/3",2,h,()->{symbolPage=(symbolPage+1)%EXTRA_SYMBOLS.length;build();setInputView(keyboardHost);});add(nav,"空白",2,h,()->key("空白"));add(nav,"⌫",1,h,()->key("⌫"));add(nav,"↵",1,h,()->key("↵"));}
         else if(mode==Mode.MORE){
+            LinearLayout resizeRow=row();root.addView(resizeRow,new LinearLayout.LayoutParams(-1,dp(h)));
+            add(resizeRow,"調整大小",1,h,()->startResize());
             bottom(new String[]{"←","→","↑","↓"},new float[]{1,1,1,1},h);
             bottom(new String[]{"行首","行尾","全選","⌫"},new float[]{1,1,1,1},h);
             bottom(new String[]{"，","。","？","！","、","…"},new float[]{1,1,1,1,1,1},h);
@@ -54,12 +59,106 @@ public class RainbowIme extends InputMethodService {
         }else{
             LinearLayout tabs=row();root.addView(tabs,new LinearLayout.LayoutParams(-1,dp(34)));
             String[] names={"笑臉","手勢","動物","生活","符號","顏文字"};
-            for(int i=0;i<names.length;i++){final int page=i;add(tabs,names[i],1,34,()->{emojiPage=page;build();setInputView(root);});}
+            for(int i=0;i<names.length;i++){final int page=i;add(tabs,names[i],1,34,()->{emojiPage=page;build();setInputView(keyboardHost);});}
             String[] list=EMOJIS[emojiPage].split(" ");
             int columns=emojiPage==5?3:8;
             for(int i=0;i<list.length;i+=columns){String[] a=Arrays.copyOfRange(list,i,Math.min(i+columns,list.length));float[] w=new float[a.length];Arrays.fill(w,1);bottom(a,w,h);}
             bottom(new String[]{"返回","空白","⌫","↵"},new float[]{1,3,1,1},h);
-        }}
+        }
+        keyboardHost=new FrameLayout(this){
+            @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){
+                super.onSizeChanged(w,h,oldw,oldh);
+                if(w!=oldw){final FrameLayout self=this;post(()->{if(keyboardHost==self)applySize();});}
+            }
+        };
+        keyboardHost.setClipChildren(true);keyboardHost.addView(root,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
+        applySize();
+    }
+    int clamp(int value,int min,int max){return Math.max(min,Math.min(max,value));}
+    int keyHeight(int percent){int screen=getResources().getConfiguration().screenHeightDp;
+        return Math.max(24,Math.min(Math.round((inner()?45:49)*clamp(percent,55,155)/100f),(screen-(translation!=null?180:100))/6));}
+    int widthPx(){return keyboardHost!=null&&keyboardHost.getWidth()>0?keyboardHost.getWidth():getResources().getDisplayMetrics().widthPixels;}
+    int maxLift(){return Math.max(0,Math.min(100,getResources().getConfiguration().screenHeightDp/8));}
+    void applySize(){
+        if(keyboardHost==null||root==null)return;
+        int w=widthPx(), pct=clamp(resizing?draftWidth:sizePref("areaWidth",pref.getInt("keyAreaWidth",100)),60,100);
+        int free=Math.max(0,w-Math.round(w*pct/100f));
+        int left=Math.round(free*clamp(resizing?draftX:sizePref("positionX",50),0,100)/100f);
+        int bottom=dp(clamp(resizing?draftY:sizePref("positionY",0),0,maxLift()));
+        FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);p.setMargins(left,0,free-left,bottom);root.setLayoutParams(p);
+        if(resizing){int h=dp(keyHeight(draftHeight));for(View r:keyRows){ViewGroup.LayoutParams lp=r.getLayoutParams();if(lp.height!=h){lp.height=h;r.setLayoutParams(lp);}}
+            if(resizeOverlay!=null){FrameLayout.LayoutParams o=new FrameLayout.LayoutParams(-1,-1,Gravity.BOTTOM);o.setMargins(left,0,free-left,bottom);resizeOverlay.setLayoutParams(o);resizeOverlay.invalidate();}
+        }
+    }
+    void startResize(){
+        if(sensitive){Toast.makeText(this,"請在一般文字欄調整鍵盤",Toast.LENGTH_SHORT).show();return;}
+        if(mode==Mode.MORE)switchMode(lastLetters);
+        if(keyboardHost==null||resizing)return;
+        resizeProfile=inner()?"Inner":"Outer";
+        draftHeight=clamp(sizePref("height",pref.getInt("height",100)),55,155);
+        draftWidth=clamp(sizePref("areaWidth",pref.getInt("keyAreaWidth",100)),60,100);
+        draftX=clamp(sizePref("positionX",50),0,100);draftY=clamp(sizePref("positionY",0),0,maxLift());
+        resizing=true;root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        resizeOverlay=new ResizeOverlay();keyboardHost.addView(resizeOverlay,new FrameLayout.LayoutParams(-1,-1,Gravity.BOTTOM));applySize();
+    }
+    void cancelResize(){if(!resizing)return;resizing=false;if(keyboardHost!=null&&resizeOverlay!=null)keyboardHost.removeView(resizeOverlay);resizeOverlay=null;if(root!=null)root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);}
+    void finishResize(){if(!resizing)return;if(resizeProfile.equals(inner()?"Inner":"Outer")){
+        pref.edit().putInt("height"+resizeProfile,draftHeight).putInt("areaWidth"+resizeProfile,draftWidth)
+            .putInt("positionX"+resizeProfile,draftX).putInt("positionY"+resizeProfile,draftY).apply();}
+        cancelResize();build();setInputView(keyboardHost);
+    }
+    class ResizeOverlay extends FrameLayout {
+        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);final int blue=0xff1689e5;
+        ResizeOverlay(){super(RainbowIme.this);setWillNotDraw(false);setClickable(true);
+            setBackgroundColor(0x66ffffff);setContentDescription("鍵盤大小調整；拖曳四邊或中央移動按鈕");
+            LinearLayout controls=row();FrameLayout.LayoutParams center=new FrameLayout.LayoutParams(-2,dp(48),Gravity.CENTER);addView(controls,center);
+            Button reset=control("重設",()->{draftHeight=100;draftWidth=100;draftX=50;draftY=0;applySize();});
+            Button move=control("✥",null);move.setContentDescription("拖曳移動鍵盤");drag(move,4);
+            Button done=control("完成",()->finishResize());
+            for(Button b:new Button[]{reset,move,done}){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(b==move?42:66),-1);lp.setMargins(dp(2),0,dp(2),0);controls.addView(b,lp);}
+            handle(Gravity.TOP|Gravity.CENTER_HORIZONTAL,0,true);handle(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL,1,true);
+            handle(Gravity.LEFT|Gravity.CENTER_VERTICAL,2,false);handle(Gravity.RIGHT|Gravity.CENTER_VERTICAL,3,false);
+        }
+        android.graphics.drawable.GradientDrawable shape(int color,int stroke,int radius){android.graphics.drawable.GradientDrawable g=new android.graphics.drawable.GradientDrawable();g.setColor(color);g.setCornerRadius(dp(radius));if(stroke!=0)g.setStroke(dp(2),stroke);return g;}
+        Button control(String label,Runnable action){Button b=new Button(RainbowIme.this);b.setText(label);b.setTextSize(15);b.setTextColor(Color.WHITE);b.setAllCaps(false);b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(0,0,0,0);b.setBackground(shape(blue,0,24));if(action!=null)b.setOnClickListener(v->action.run());return b;}
+        void handle(int gravity,int edge,boolean horizontal){FrameLayout hit=new FrameLayout(RainbowIme.this);hit.setClickable(true);
+            String[] names={"上邊：調整高度","下邊：調整高度","左邊：調整寬度","右邊：調整寬度"};hit.setContentDescription(names[edge]);
+            View grip=new View(RainbowIme.this);grip.setBackground(shape(Color.WHITE,blue,8));
+            hit.addView(grip,new FrameLayout.LayoutParams(dp(horizontal?38:12),dp(horizontal?12:38),Gravity.CENTER));
+            addView(hit,new FrameLayout.LayoutParams(dp(horizontal?64:30),dp(horizontal?30:64),gravity));drag(hit,edge);}
+        @Override protected void onDraw(Canvas c){super.onDraw(c);paint.setColor(blue);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(3));float m=dp(2);c.drawRoundRect(m,m,getWidth()-m,getHeight()-m,dp(10),dp(10),paint);}
+        void drag(View v,int edge){v.setOnTouchListener(new View.OnTouchListener(){float x,y;int h,w,lift,left,screenW,initialKeyHeight;
+            @Override public boolean onTouch(View view,MotionEvent e){
+                switch(e.getActionMasked()){
+                    case MotionEvent.ACTION_DOWN:x=e.getRawX();y=e.getRawY();h=draftHeight;w=draftWidth;lift=draftY;screenW=Math.max(1,widthPx());
+                        left=Math.round((screenW-Math.round(screenW*w/100f))*draftX/100f);
+                        initialKeyHeight=keyHeight(h);view.getParent().requestDisallowInterceptTouchEvent(true);return true;
+                    case MotionEvent.ACTION_MOVE:
+                        if(!resizing||!resizeProfile.equals(inner()?"Inner":"Outer"))return true;
+                        float dx=e.getRawX()-x,dy=e.getRawY()-y;
+                        if(edge==0||edge==1){
+                            int rows=Math.max(1,keyRows.size());float density=getResources().getDisplayMetrics().density;
+                            float delta=(edge==0?-dy:dy)/density/rows;
+                            draftHeight=clamp(Math.round((initialKeyHeight+delta)*100f/(inner()?45:49)),55,155);
+                            if(edge==1)draftY=clamp(lift-Math.round(dy/density),0,maxLift());
+                        }else if(edge==2||edge==3){
+                            int right=left+Math.round(screenW*w/100f);
+                            int minW=Math.round(screenW*.6f);
+                            int newLeft=edge==2?clamp(left+Math.round(dx),0,Math.max(0,right-minW)):left;
+                            int newRight=edge==3?clamp(right+Math.round(dx),Math.min(screenW,left+minW),screenW):right;
+                            draftWidth=clamp(Math.round((newRight-newLeft)*100f/screenW),60,100);
+                            int free=screenW-Math.round(screenW*draftWidth/100f);draftX=free>0?clamp(Math.round(newLeft*100f/free),0,100):50;
+                        }else{
+                            int free=screenW-Math.round(screenW*w/100f);
+                            draftX=free>0?clamp(Math.round((left+dx)*100f/free),0,100):50;
+                            draftY=clamp(lift-Math.round(dy/getResources().getDisplayMetrics().density),0,maxLift());
+                        }
+                        applySize();return true;
+                    case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:view.getParent().requestDisallowInterceptTouchEvent(false);return true;
+                    default:return true;
+                }
+            }});}
+    }
     static final String[][] EXTRA_SYMBOLS={
         {"，。？！：；、…","（）「」『』《》","@#$%&*+-","/\\_=~<>"},
         {"1234567890","～·•–—±×÷","【】〔〕〈〉〖〗","‘’“”＃％＆＊"},
@@ -86,7 +185,7 @@ public class RainbowIme extends InputMethodService {
     }
 
     void letters(String s,int h){String[] a=s.codePoints().mapToObj(cp->new String(Character.toChars(cp))).toArray(String[]::new);float[] w=new float[a.length];Arrays.fill(w,1);bottom(a,w,h);}
-    void bottom(String[] a,float[] w,int h){LinearLayout l=row();root.addView(l,new LinearLayout.LayoutParams(-1,dp(h)));for(int i=0;i<a.length;i++){final String k=a[i];add(l,k,w[i],h,()->key(k));}}
+    void bottom(String[] a,float[] w,int h){LinearLayout l=row();root.addView(l,new LinearLayout.LayoutParams(-1,dp(h)));keyRows.add(l);for(int i=0;i<a.length;i++){final String k=a[i];add(l,k,w[i],h,()->key(k));}}
     void add(LinearLayout l,String s,float weight,int height,Runnable r){GlowKey k=new GlowKey(s);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-1,weight);int gap=dp(pref.getInt("keyGap",2));p.setMargins(gap,gap,gap,gap);l.addView(k,p);k.setSoundEffectsEnabled(false);k.setOnClickListener(v->{feedback(v);r.run();});if(s.equals("⌫"))installRepeat(k,r);if(l.getParent()==root&&l.getLayoutParams().height<0)l.getLayoutParams().height=dp(height);}
     void installRepeat(GlowKey k,Runnable action){
         final Handler handler=new Handler(Looper.getMainLooper());final int[] token={-1};final boolean[] held={false};
@@ -100,12 +199,12 @@ public class RainbowIme extends InputMethodService {
     class GlowKey extends View {final String label;final Paint p=new Paint(3);GlowKey(String s){super(RainbowIme.this);label=s;setContentDescription(s);setFocusable(true);setClickable(true);}
       @Override protected void onDraw(Canvas c){float w=getWidth(),h=getHeight();float line=dp(pref.getInt("width",2));RectF r=new RectF(line/2,line/2,w-line/2,h-line/2);float radius=dp(7);p.setStyle(Paint.Style.FILL);int fill=keyFill();if(pref.getInt("theme",0)==0)p.setShader(new LinearGradient(0,0,0,h,isPressed()?0xff5a6573:0xff404650,0xff101318,Shader.TileMode.CLAMP));else p.setColor(isPressed()?blend(fill,readable(fill)):fill);c.drawRoundRect(r,radius,radius,p);p.setShader(null);int color=hue((getLeft()/(float)Math.max(1,root.getWidth()))*300+getTop()*0.35f);if(pref.getBoolean("keys",true)){p.setColor(color);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(line);c.drawRoundRect(r,radius,radius,p);}p.setStyle(Paint.Style.FILL);p.setColor(pref.getBoolean("rainbowText",true)&&pref.getBoolean("keys",true)?color:textColor());p.setTextAlign(Paint.Align.CENTER);p.setTextSize(dp((label.length()>4?12:label.length()>2?15:23)*pref.getInt("fontScale",100)/100f));float max=w-dp(6);if(p.measureText(label)>max&&max>0)p.setTextSize(p.getTextSize()*max/p.measureText(label));c.drawText(label,w/2,h/2-(p.ascent()+p.descent())/2,p);if(pref.getInt("speed",4)>0)postInvalidateDelayed(45);}
       @Override public boolean onTouchEvent(android.view.MotionEvent e){boolean b=super.onTouchEvent(e);invalidate();return b;}}
-    void switchMode(Mode m){if(sensitive&&m==Mode.HAND)return;session++;stopSpeech();clearComposition();mode=m;if(m==Mode.ZH||m==Mode.EN||m==Mode.INTL){lastLetters=m;if(m==Mode.ZH)language=0;else if(m==Mode.EN)language=1;pref.edit().putInt("language",language).apply();}build();setInputView(root);}
+    void switchMode(Mode m){if(sensitive&&m==Mode.HAND)return;session++;stopSpeech();clearComposition();mode=m;if(m==Mode.ZH||m==Mode.EN||m==Mode.INTL){lastLetters=m;if(m==Mode.ZH)language=0;else if(m==Mode.EN)language=1;pref.edit().putInt("language",language).apply();}build();setInputView(keyboardHost);}
     void selectLanguage(int i){language=i;caps=false;switchMode(i==0?Mode.ZH:i==1?Mode.EN:Mode.INTL);}
-    void toggleTranslation(){if(sensitive){Toast.makeText(this,"密碼欄不啟用翻譯",0).show();return;}session++;stopSpeech();clearComposition();if(translation==null)translation=new TranslationPanel(this);else closeTranslation();build();setInputView(root);}
+    void toggleTranslation(){if(sensitive){Toast.makeText(this,"密碼欄不啟用翻譯",0).show();return;}session++;stopSpeech();clearComposition();if(translation==null)translation=new TranslationPanel(this);else closeTranslation();build();setInputView(keyboardHost);}
     void writeText(String s){if(translation!=null&&!translation.editingMessage()){translation.append(s);return;}InputConnection ic=getCurrentInputConnection();if(ic!=null)ic.commitText(s,1);}
     void clearComposition(){composing.setLength(0);InputConnection ic=getCurrentInputConnection();if(ic!=null)ic.finishComposingText();}
-    void key(String k){if(k.equals("⌫")){deleteCurrent();return;}InputConnection ic=getCurrentInputConnection();if(ic==null)return;switch(k){case "←":case "→":case "↑":case "↓":case "行首":case "行尾":if(mode!=Mode.MORE){writeText(k);return;}if(translation==null||translation.editingMessage()){int code=k.equals("←")?KeyEvent.KEYCODE_DPAD_LEFT:k.equals("→")?KeyEvent.KEYCODE_DPAD_RIGHT:k.equals("↑")?KeyEvent.KEYCODE_DPAD_UP:k.equals("↓")?KeyEvent.KEYCODE_DPAD_DOWN:k.equals("行首")?KeyEvent.KEYCODE_MOVE_HOME:KeyEvent.KEYCODE_MOVE_END;ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,code));ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,code));}return;case "全選":if(!sensitive&&(translation==null||translation.editingMessage()))ic.performContextMenuAction(android.R.id.selectAll);return;case "變音":switchMode(Mode.ACCENT);return;case "字母":switchMode(Mode.INTL);return;case "123":switchMode(Mode.NUM);return;case "符":switchMode(Mode.SYMBOL);return;case "返回":switchMode(lastLetters);return;case "中/英":switchMode(mode==Mode.ZH?Mode.EN:Mode.ZH);return;case "abc":switchMode(Mode.EN);return;case "⇧":caps=!caps;build();setInputView(root);return;case "↵":if(composing.length()>0){commitBest();return;}if(translation!=null&&!translation.editingMessage()){translation.translate();return;}if(!sendDefaultEditorAction(true))ic.commitText("\n",1);return;case "空白":case " ":if(composing.length()>0){commitBest();}else writeText(" ");return;default:if(mode==Mode.ZH&&k.length()==1&&"ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙㄧㄨㄩㄚㄛㄜㄝㄞㄟㄠㄡㄢㄣㄤㄥㄦˊˇˋ˙".contains(k)){if(composing.length()<20)composing.append(k);refreshCandidates();}else{if(composing.length()>0){if(!commitBest())return;}writeText(k);}}}
+    void key(String k){if(k.equals("⌫")){deleteCurrent();return;}InputConnection ic=getCurrentInputConnection();if(ic==null)return;switch(k){case "←":case "→":case "↑":case "↓":case "行首":case "行尾":if(mode!=Mode.MORE){writeText(k);return;}if(translation==null||translation.editingMessage()){int code=k.equals("←")?KeyEvent.KEYCODE_DPAD_LEFT:k.equals("→")?KeyEvent.KEYCODE_DPAD_RIGHT:k.equals("↑")?KeyEvent.KEYCODE_DPAD_UP:k.equals("↓")?KeyEvent.KEYCODE_DPAD_DOWN:k.equals("行首")?KeyEvent.KEYCODE_MOVE_HOME:KeyEvent.KEYCODE_MOVE_END;ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,code));ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,code));}return;case "全選":if(!sensitive&&(translation==null||translation.editingMessage()))ic.performContextMenuAction(android.R.id.selectAll);return;case "變音":switchMode(Mode.ACCENT);return;case "字母":switchMode(Mode.INTL);return;case "123":switchMode(Mode.NUM);return;case "符":switchMode(Mode.SYMBOL);return;case "返回":switchMode(lastLetters);return;case "中/英":switchMode(mode==Mode.ZH?Mode.EN:Mode.ZH);return;case "abc":switchMode(Mode.EN);return;case "⇧":caps=!caps;build();setInputView(keyboardHost);return;case "↵":if(composing.length()>0){commitBest();return;}if(translation!=null&&!translation.editingMessage()){translation.translate();return;}if(!sendDefaultEditorAction(true))ic.commitText("\n",1);return;case "空白":case " ":if(composing.length()>0){commitBest();}else writeText(" ");return;default:if(mode==Mode.ZH&&k.length()==1&&"ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙㄧㄨㄩㄚㄛㄜㄝㄞㄟㄠㄡㄢㄣㄤㄥㄦˊˇˋ˙".contains(k)){if(composing.length()<20)composing.append(k);refreshCandidates();}else{if(composing.length()>0){if(!commitBest())return;}writeText(k);}}}
     void deleteCurrent(){if(composing.length()>0){composing.deleteCharAt(composing.length()-1);refreshCandidates();return;}if(translation!=null&&!translation.editingMessage()){translation.backspace();return;}InputConnection ic=getCurrentInputConnection();if(ic==null)return;if(selectionStart>=0&&selectionEnd>=0&&selectionStart!=selectionEnd){if(ic.commitText("",1)){selectionEnd=selectionStart=Math.min(selectionStart,selectionEnd);return;}}if(!ic.deleteSurroundingTextInCodePoints(1,0)){ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_DEL));ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,KeyEvent.KEYCODE_DEL));}}
     void commit(String s){writeText(s);composing.setLength(0);refreshCandidates();}
     void refreshCandidates(){if(candidates==null)return;candidates.removeAllViews();String z=composing.toString();if((translation!=null||mode==Mode.HAND)&&candidates.getParent() instanceof View){View bar=(View)candidates.getParent();ViewGroup.LayoutParams lp=bar.getLayoutParams();int desired=z.isEmpty()||mode==Mode.HAND?0:dp(32);if(lp!=null&&lp.height!=desired){lp.height=desired;bar.setLayoutParams(lp);}}if(z.isEmpty())return;candidate(z);for(String word:zhuyinCandidates(z))candidate(word);}
