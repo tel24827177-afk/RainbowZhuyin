@@ -29,7 +29,12 @@ final class HandwritingPanel extends LinearLayout {
         ime.add(tools,"Google 手寫",2,38,()->prepare(true));
         status=new TextView(ime);status.setTextColor(ime.panelTextColor());status.setTextSize(13);status.setGravity(Gravity.CENTER);addView(status,new LayoutParams(-1,ime.dp(21)));
         HorizontalScrollView scroll=new HorizontalScrollView(ime);results=ime.row();scroll.addView(results);addView(scroll,new LayoutParams(-1,ime.dp(35)));
-        pad=new Pad();addView(pad,new LayoutParams(-1,ime.dp(Math.max(85,Math.min(Math.round((ime.getResources().getConfiguration().screenWidthDp>=600?205:225)*ime.pref.getInt("handHeight",130)/100f),ime.getResources().getConfiguration().screenHeightDp-(ime.translation!=null?355:215))))));
+        // Independent foldable handwriting sizes, preserving the legacy outer setting.
+        boolean inner=ime.inner();
+        int scale=ime.pref.getInt(inner?"handHeightInner":"handHeightOuter",ime.pref.getInt("handHeight",130));
+        int requested=Math.round((inner?290:225)*scale/100f);
+        int limit=ime.getResources().getConfiguration().screenHeightDp-(ime.translation!=null?355:215);
+        pad=new Pad();addView(pad,new LayoutParams(-1,ime.dp(Math.max(85,Math.min(requested,limit)))));
         LinearLayout controls=ime.row();addView(controls,new LayoutParams(-1,ime.dp(40)));
         ime.add(controls,"清除",1,40,()->clear());ime.add(controls,"退一筆",1,40,()->{pad.undo();changed();});ime.add(controls,"辨識",1,40,()->recognize());ime.add(controls,"下載模型",1.5f,40,()->prepare(true));
         prepare(false);
