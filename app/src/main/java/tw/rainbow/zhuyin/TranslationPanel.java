@@ -16,7 +16,8 @@ final class TranslationPanel extends LinearLayout {
     final HorizontalScrollView picker;
     final LinearLayout choices;
     int fromIndex,toIndex; boolean choosingSource;
-    final Button insert;
+    final Button insert, editTarget;
+    private boolean messageEditing=false;
     final int buttonScale, availableDp;
     final List<String> codes=new ArrayList<>();
     final android.os.Handler previewHandler=new android.os.Handler(android.os.Looper.getMainLooper());
@@ -37,12 +38,15 @@ final class TranslationPanel extends LinearLayout {
         source.setContentDescription("原文語言");target.setContentDescription("譯文語言");
         picker=new HorizontalScrollView(ime);picker.setHorizontalScrollBarEnabled(true);choices=ime.row();picker.addView(choices,new android.widget.FrameLayout.LayoutParams(-2,-1));addView(picker,new LayoutParams(-1,ime.dp(buttonHeight(44))));picker.setVisibility(GONE);
         LinearLayout draftRow=ime.row();addView(draftRow,new LayoutParams(-1,ime.dp(buttonHeight(44))));
-        input=new TextView(ime);input.setTextColor(ime.panelTextColor());input.setTextSize(14);input.setGravity(Gravity.CENTER_VERTICAL);input.setSingleLine(true);input.setEllipsize(android.text.TextUtils.TruncateAt.START);input.setPadding(ime.dp(8),0,ime.dp(4),0);input.setText("在這裡輸入要翻譯的內容");android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(ime.keyFill());bg.setCornerRadius(ime.dp(16));bg.setStroke(ime.dp(1),0xff36a3d0);input.setTextColor(ime.readable(ime.keyFill()));input.setBackground(bg);draftRow.addView(input,new LayoutParams(0,-1,1));buttonWeighted(draftRow,"清除",()->{draft.setLength(0);changed();},66);
+        input=new TextView(ime);input.setTextColor(ime.panelTextColor());input.setTextSize(14);input.setGravity(Gravity.CENTER_VERTICAL);input.setSingleLine(true);input.setEllipsize(android.text.TextUtils.TruncateAt.START);input.setPadding(ime.dp(8),0,ime.dp(4),0);input.setText("在這裡輸入要翻譯的內容");android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(ime.keyFill());bg.setCornerRadius(ime.dp(16));bg.setStroke(ime.dp(1),0xff36a3d0);input.setTextColor(ime.readable(ime.keyFill()));input.setBackground(bg);input.setOnClickListener(v->setMessageEditing(false));input.setContentDescription("翻譯原文，點一下切換至原文編輯");draftRow.addView(input,new LayoutParams(0,-1,1));buttonWeighted(draftRow,"清除",()->{setMessageEditing(false);ime.clearComposition();ime.refreshCandidates();draft.setLength(0);changed();},66);
         LinearLayout resultRow=ime.row();addView(resultRow,new LayoutParams(-1,ime.dp(Math.max(36,buttonHeight(46)))));
         output=new TextView(ime);output.setTextColor(ime.panelTextColor());output.setTextSize(13);output.setGravity(Gravity.CENTER_VERTICAL);output.setMaxLines(2);output.setEllipsize(android.text.TextUtils.TruncateAt.END);output.setText("譯文預覽");resultRow.addView(output,new LayoutParams(0,-1,1));buttonWeighted(resultRow,"翻譯",()->translate(true),66);insert=buttonWeighted(resultRow,"插入",()->send(),66);insert.setEnabled(false);
-        status=line("Google 翻譯｜首次按翻譯下載模型",1);status.setTextSize(11);
-        updatePair();
+        LinearLayout footer=ime.row();addView(footer,new LayoutParams(-1,ime.dp(Math.max(30,buttonHeight(38)))));status=new TextView(ime);status.setTextColor(ime.panelTextColor());status.setTextSize(11);status.setMaxLines(2);status.setGravity(Gravity.CENTER_VERTICAL);footer.addView(status,new LayoutParams(0,-1,1));editTarget=buttonWeighted(footer,"原文編輯",()->setMessageEditing(!messageEditing),110);
+        updatePair();updateEditTarget();
     }
+    boolean editingMessage(){return messageEditing;}
+    void setMessageEditing(boolean value){if(disposed)return;if(messageEditing!=value){ime.stopSpeech();ime.clearComposition();ime.refreshCandidates();messageEditing=value;}updateEditTarget();}
+    void updateEditTarget(){editTarget.setText(messageEditing?"編輯：訊息":"編輯：原文");editTarget.setContentDescription(messageEditing?"目前編輯訊息框，點擊切換原文":"目前編輯翻譯原文，點擊切換訊息框");android.graphics.drawable.GradientDrawable border=new android.graphics.drawable.GradientDrawable();border.setColor(ime.keyFill());border.setCornerRadius(ime.dp(16));border.setStroke(ime.dp(messageEditing?1:2),messageEditing?0xff89939c:0xff36a3d0);input.setBackground(border);}
     int index(String code){return Math.max(0,codes.indexOf(code));}
     void updatePair(){source.setText(label(codes.get(fromIndex))+" ▾");target.setText(label(codes.get(toIndex))+" ▾");ime.pref.edit().putString("translateFrom",codes.get(fromIndex)).putString("translateTo",codes.get(toIndex)).apply();picker.setVisibility(GONE);changed();}
     void pick(boolean src){if(picker.getVisibility()==VISIBLE&&choosingSource==src){picker.setVisibility(GONE);return;}choosingSource=src;choices.removeAllViews();LinkedHashSet<String> ordered=new LinkedHashSet<>(Arrays.asList("zh","vi","en","th","id","ja","ko"));ordered.addAll(codes);for(String code:ordered){if(!codes.contains(code))continue;Button b=new Button(ime);b.setText(label(code));b.setTextSize(13);choices.addView(b,new LayoutParams(-2,-1));b.setOnClickListener(v->{if(src)fromIndex=index(code);else toIndex=index(code);updatePair();});}picker.setVisibility(VISIBLE);picker.scrollTo(0,0);}
@@ -54,7 +58,7 @@ final class TranslationPanel extends LinearLayout {
     TextView line(String text,int n){TextView t=new TextView(ime);t.setTextColor(ime.panelTextColor());t.setTextSize(13);t.setMaxLines(n);if(n>1)t.setMovementMethod(android.text.method.ScrollingMovementMethod.getInstance());t.setText(text);addView(t,new LayoutParams(-1,-2));return t;}
     Button button(LinearLayout row,String label,Runnable action){Button b=new Button(ime);b.setText(label);b.setTextSize(12);b.setPadding(0,0,0,0);row.addView(b,new LayoutParams(0,-1,1));b.setOnClickListener(v->action.run());return b;}
     void append(String s){if(disposed)return;if(draft.length()+s.length()>1000){status.setText("原文上限 1000 字元");return;}draft.append(s);changed();}
-    void backspace(){if(draft.length()>0){int i=draft.offsetByCodePoints(draft.length(),-1);draft.delete(i,draft.length());changed();}}
+    void backspace(){if(disposed||messageEditing)return;if(draft.length()>0){int i=draft.offsetByCodePoints(draft.length(),-1);draft.delete(i,draft.length());changed();}}
     void closeClient(){if(client!=null){client.close();client=null;}}
     void changed(){previewHandler.removeCallbacks(previewTask);revision++;closeClient();result="";insert.setEnabled(false);input.setText(draft.length()==0?"在這裡輸入要翻譯的內容":draft.toString());output.setText("譯文預覽");status.setText("Google 翻譯｜首次按翻譯下載模型");if(draft.length()>0)previewHandler.postDelayed(previewTask,850);}
     boolean active(int token){return !disposed && ime.translation==this && !ime.sensitive && token==revision && ime.isInputViewShown();}
@@ -64,6 +68,6 @@ final class TranslationPanel extends LinearLayout {
     void runTranslation(Translator task,String text,int token){if(!active(token))return;status.setText("Google 裝置端翻譯中…");task.translate(text).addOnSuccessListener(s->complete(s,token)).addOnFailureListener(e->failed(token,e));}
     void complete(String s,int token){if(!active(token))return;result=s;output.setText("譯文："+s);status.setText("翻譯技術由 Google 提供｜按插入確認");insert.setEnabled(!s.isEmpty());closeClient();}
     void failed(int token,Exception e){if(!active(token))return;String code=e instanceof com.google.mlkit.common.MlKitException?("（代碼 "+((com.google.mlkit.common.MlKitException)e).getErrorCode()+"）"):"";status.setText("翻譯失敗"+code+"，請確認網路及模型");closeClient();}
-    void send(){if(disposed||ime.sensitive||result.isEmpty()||!ime.isInputViewShown())return;InputConnection ic=ime.getCurrentInputConnection();if(ic!=null&&ic.commitText(result,1)){draft.setLength(0);changed();}}
+    void send(){if(disposed||ime.sensitive||result.isEmpty()||!ime.isInputViewShown())return;InputConnection ic=ime.getCurrentInputConnection();if(ic!=null&&ic.commitText(result,1)){draft.setLength(0);changed();setMessageEditing(true);}}
     void dispose(){previewHandler.removeCallbacksAndMessages(null);disposed=true;revision++;closeClient();draft.setLength(0);result="";}
 }
