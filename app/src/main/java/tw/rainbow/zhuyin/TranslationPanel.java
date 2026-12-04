@@ -17,6 +17,7 @@ final class TranslationPanel extends LinearLayout {
     final LinearLayout choices;
     int fromIndex,toIndex; boolean choosingSource;
     final Button insert;
+    final int buttonScale, availableDp;
     final List<String> codes=new ArrayList<>();
     final android.os.Handler previewHandler=new android.os.Handler(android.os.Looper.getMainLooper());
     final Runnable previewTask=()->translate(false);
@@ -24,28 +25,30 @@ final class TranslationPanel extends LinearLayout {
     String result="";
     int revision=0;
     boolean disposed=false;
-    TranslationPanel(RainbowIme ime){super(ime);this.ime=ime;setOrientation(VERTICAL);setBackgroundColor(ime.backgroundColor());setPadding(ime.dp(4),0,ime.dp(4),ime.dp(2));
+    TranslationPanel(RainbowIme ime){super(ime);this.ime=ime;buttonScale=ime.pref.getInt("translateButtonScale",80);availableDp=Math.max(140,Math.round(ime.getResources().getConfiguration().screenWidthDp*ime.sizePref("areaWidth",ime.pref.getInt("keyAreaWidth",100))/100f)-14);setOrientation(VERTICAL);setBackgroundColor(ime.backgroundColor());setPadding(ime.dp(4),0,ime.dp(4),ime.dp(2));
         codes.addAll(TranslateLanguage.getAllLanguages());Collections.sort(codes,(a,b)->label(a).compareTo(label(b)));
         ArrayList<String> labels=new ArrayList<>();for(String code:codes)labels.add(label(code));
-        LinearLayout pair=ime.row();addView(pair,new LayoutParams(-1,ime.dp(36)));
-        buttonWeighted(pair,"‹",()->ime.toggleTranslation(),.6f);
+        LinearLayout pair=ime.row();addView(pair,new LayoutParams(-1,ime.dp(buttonHeight(42))));
+        buttonWeighted(pair,"‹",()->ime.toggleTranslation(),40);
         fromIndex=index(ime.pref.getString("translateFrom","zh"));toIndex=index(ime.pref.getString("translateTo","vi"));
-        source=buttonWeighted(pair,label(codes.get(fromIndex)),()->pick(true),2.2f);
-        buttonWeighted(pair,"⇄",()->{int a=fromIndex;fromIndex=toIndex;toIndex=a;updatePair();},.55f);
-        target=buttonWeighted(pair,label(codes.get(toIndex)),()->pick(false),2.2f);
+        source=buttonWeighted(pair,label(codes.get(fromIndex)),()->pick(true),112);
+        buttonWeighted(pair,"⇄",()->{int a=fromIndex;fromIndex=toIndex;toIndex=a;updatePair();},42);
+        target=buttonWeighted(pair,label(codes.get(toIndex)),()->pick(false),112);
         source.setContentDescription("原文語言");target.setContentDescription("譯文語言");
-        picker=new HorizontalScrollView(ime);picker.setHorizontalScrollBarEnabled(true);choices=ime.row();picker.addView(choices,new android.widget.FrameLayout.LayoutParams(-2,-1));addView(picker,new LayoutParams(-1,ime.dp(38)));picker.setVisibility(GONE);
-        LinearLayout draftRow=ime.row();addView(draftRow,new LayoutParams(-1,ime.dp(36)));
-        input=new TextView(ime);input.setTextColor(ime.panelTextColor());input.setTextSize(14);input.setGravity(Gravity.CENTER_VERTICAL);input.setSingleLine(true);input.setEllipsize(android.text.TextUtils.TruncateAt.START);input.setPadding(ime.dp(8),0,ime.dp(4),0);input.setText("在這裡輸入要翻譯的內容");android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(ime.keyFill());bg.setCornerRadius(ime.dp(16));bg.setStroke(ime.dp(1),0xff36a3d0);input.setTextColor(ime.readable(ime.keyFill()));input.setBackground(bg);draftRow.addView(input,new LayoutParams(0,-1,4));buttonWeighted(draftRow,"清除",()->{draft.setLength(0);changed();},1);
-        LinearLayout resultRow=ime.row();addView(resultRow,new LayoutParams(-1,ime.dp(44)));
-        output=new TextView(ime);output.setTextColor(ime.panelTextColor());output.setTextSize(13);output.setGravity(Gravity.CENTER_VERTICAL);output.setMaxLines(2);output.setEllipsize(android.text.TextUtils.TruncateAt.END);output.setText("譯文預覽");resultRow.addView(output,new LayoutParams(0,-1,3));buttonWeighted(resultRow,"翻譯",()->translate(true),1);insert=buttonWeighted(resultRow,"插入",()->send(),1);insert.setEnabled(false);
+        picker=new HorizontalScrollView(ime);picker.setHorizontalScrollBarEnabled(true);choices=ime.row();picker.addView(choices,new android.widget.FrameLayout.LayoutParams(-2,-1));addView(picker,new LayoutParams(-1,ime.dp(buttonHeight(44))));picker.setVisibility(GONE);
+        LinearLayout draftRow=ime.row();addView(draftRow,new LayoutParams(-1,ime.dp(buttonHeight(44))));
+        input=new TextView(ime);input.setTextColor(ime.panelTextColor());input.setTextSize(14);input.setGravity(Gravity.CENTER_VERTICAL);input.setSingleLine(true);input.setEllipsize(android.text.TextUtils.TruncateAt.START);input.setPadding(ime.dp(8),0,ime.dp(4),0);input.setText("在這裡輸入要翻譯的內容");android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(ime.keyFill());bg.setCornerRadius(ime.dp(16));bg.setStroke(ime.dp(1),0xff36a3d0);input.setTextColor(ime.readable(ime.keyFill()));input.setBackground(bg);draftRow.addView(input,new LayoutParams(0,-1,1));buttonWeighted(draftRow,"清除",()->{draft.setLength(0);changed();},66);
+        LinearLayout resultRow=ime.row();addView(resultRow,new LayoutParams(-1,ime.dp(Math.max(36,buttonHeight(46)))));
+        output=new TextView(ime);output.setTextColor(ime.panelTextColor());output.setTextSize(13);output.setGravity(Gravity.CENTER_VERTICAL);output.setMaxLines(2);output.setEllipsize(android.text.TextUtils.TruncateAt.END);output.setText("譯文預覽");resultRow.addView(output,new LayoutParams(0,-1,1));buttonWeighted(resultRow,"翻譯",()->translate(true),66);insert=buttonWeighted(resultRow,"插入",()->send(),66);insert.setEnabled(false);
         status=line("Google 翻譯｜首次按翻譯下載模型",1);status.setTextSize(11);
         updatePair();
     }
     int index(String code){return Math.max(0,codes.indexOf(code));}
     void updatePair(){source.setText(label(codes.get(fromIndex))+" ▾");target.setText(label(codes.get(toIndex))+" ▾");ime.pref.edit().putString("translateFrom",codes.get(fromIndex)).putString("translateTo",codes.get(toIndex)).apply();picker.setVisibility(GONE);changed();}
     void pick(boolean src){if(picker.getVisibility()==VISIBLE&&choosingSource==src){picker.setVisibility(GONE);return;}choosingSource=src;choices.removeAllViews();LinkedHashSet<String> ordered=new LinkedHashSet<>(Arrays.asList("zh","vi","en","th","id","ja","ko"));ordered.addAll(codes);for(String code:ordered){if(!codes.contains(code))continue;Button b=new Button(ime);b.setText(label(code));b.setTextSize(13);choices.addView(b,new LayoutParams(-2,-1));b.setOnClickListener(v->{if(src)fromIndex=index(code);else toIndex=index(code);updatePair();});}picker.setVisibility(VISIBLE);picker.scrollTo(0,0);}
-    Button buttonWeighted(LinearLayout row,String label,Runnable action,float weight){Button b=new Button(ime);b.setText(label);b.setTextSize(12);b.setPadding(0,0,0,0);row.addView(b,new LayoutParams(0,-1,weight));b.setOnClickListener(v->action.run());return b;}
+    int buttonHeight(int base){return Math.max(32,Math.round(base*buttonScale/100f));}
+    String voiceLanguage(){String code=codes.get(fromIndex);return code.equals("zh")?"zh-TW":code;}
+    Button buttonWeighted(LinearLayout row,String label,Runnable action,float base){Button b=new Button(ime);b.setText(label);b.setTextSize(12);b.setSingleLine(true);b.setEllipsize(android.text.TextUtils.TruncateAt.END);b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(0);b.setMinimumHeight(0);b.setPadding(ime.dp(3),0,ime.dp(3),0);float factor=Math.min(buttonScale/100f,Math.max(.4f,(availableDp-16)/306f));LayoutParams lp=new LayoutParams(ime.dp(Math.max(28,Math.round(base*factor))),-1);lp.setMargins(ime.dp(2),ime.dp(2),ime.dp(2),ime.dp(2));row.addView(b,lp);b.setOnClickListener(v->action.run());return b;}
     static String label(String code){return code.equals("zh")?"中文":code.equals("vi")?"越南文":code.equals("en")?"英文":code.equals("th")?"泰文":Locale.forLanguageTag(code).getDisplayLanguage(Locale.TRADITIONAL_CHINESE);}
     Spinner spinner(LinearLayout row,ArrayList<String> labels){Spinner s=new Spinner(ime);ArrayAdapter<String> a=new ArrayAdapter<>(ime,android.R.layout.simple_spinner_dropdown_item,labels);s.setAdapter(a);s.setBackgroundColor(0xffdddddd);row.addView(s,new LayoutParams(0,-1,1));return s;}
     TextView line(String text,int n){TextView t=new TextView(ime);t.setTextColor(ime.panelTextColor());t.setTextSize(13);t.setMaxLines(n);if(n>1)t.setMovementMethod(android.text.method.ScrollingMovementMethod.getInstance());t.setText(text);addView(t,new LayoutParams(-1,-2));return t;}
