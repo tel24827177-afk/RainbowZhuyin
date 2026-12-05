@@ -33,7 +33,9 @@ public final class ThemeActivity extends Activity {
         RadioButton out=new RadioButton(this),in=new RadioButton(this);out.setId(2611);in.setId(2612);out.setText("外螢幕");in.setText("內螢幕");group.addView(out);group.addView(in);group.check(inner?2612:2611);page.addView(group);
         group.setOnCheckedChangeListener((g,id)->{inner=id==2612;gallery();});
         ThemeStore.Style active=ThemeStore.active(p,inner);label(page,"目前："+(active==null?"原本設定":active.name),16);
-        button(page,"＋ 從手機相簿新增照片",this::pick);
+        button(page,"＋ 三星相簿（直接選照片）",this::pickGallery);
+        button(page,"系統照片選擇器",this::pickSystemPhotos);
+        button(page,"我的檔案／資料夾選照片",this::pick);
         if(active!=null)button(page,"調整目前主題",()->edit(active.copy(),ThemeStore.photo(this,active.photo),false));
         button(page,"恢復原本設定（僅"+target()+"）",()->{p.edit().remove(ThemeStore.slot(inner)).apply();ThemeStore.cleanup(this,p);gallery();});
         label(page,"我的主題（長按可刪除）",19);
@@ -57,14 +59,45 @@ public final class ThemeActivity extends Activity {
             }
         }
     }
+    private boolean launchPhotoPicker(Intent i){
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try{startActivityForResult(i,PICK);return true;}
+        catch(ActivityNotFoundException|SecurityException e){return false;}
+    }
+    void pickGallery(){
+        if(importing)return;
+        Intent gallery=new Intent(Intent.ACTION_GET_CONTENT);
+        gallery.setType("image/*");gallery.setPackage("com.sec.android.gallery3d");
+        if(launchPhotoPicker(gallery))return;
+        Intent alternate=new Intent(Intent.ACTION_PICK);
+        alternate.setDataAndType(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,"image/*");
+        alternate.setPackage("com.sec.android.gallery3d");
+        if(launchPhotoPicker(alternate))return;
+        Toast.makeText(this,"三星相簿未提供選圖入口，改用系統照片選擇器",Toast.LENGTH_SHORT).show();
+        pickSystemPhotos();
+    }
+    void pickSystemPhotos(){
+        if(importing)return;
+        if(Build.VERSION.SDK_INT>=33){
+            Intent photos=new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES);
+            photos.setType("image/*");
+            if(launchPhotoPicker(photos))return;
+        }
+        Intent photos=new Intent(Intent.ACTION_GET_CONTENT);
+        photos.setType("image/*");photos.addCategory(Intent.CATEGORY_OPENABLE);
+        if(!launchPhotoPicker(photos))pick();
+    }
     void pick(){
         if(importing)return;
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("image/*");
-        try{startActivityForResult(i,PICK);}catch(ActivityNotFoundException e){Toast.makeText(this,"找不到相簿選擇器",0).show();}
+        if(!launchPhotoPicker(i))Toast.makeText(this,"找不到檔案選擇器",Toast.LENGTH_SHORT).show();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
-        super.onActivityResult(request,result,data);if(request!=PICK||result!=RESULT_OK||data==null||data.getData()==null)return;
-        Uri uri=data.getData();importing=true;Toast.makeText(this,"正在讀取照片…",0).show();
+        super.onActivityResult(request,result,data);if(request!=PICK||result!=RESULT_OK||data==null||importing)return;
+        Uri selected=data.getData();
+        if(selected==null&&data.getClipData()!=null&&data.getClipData().getItemCount()>0)selected=data.getClipData().getItemAt(0).getUri();
+        if(selected==null){Toast.makeText(this,"相簿未回傳照片，請改用系統照片選擇器",Toast.LENGTH_LONG).show();return;}
+        final Uri uri=selected;importing=true;Toast.makeText(this,"正在讀取照片…",0).show();
         new Thread(()->{
             Bitmap b=null;
             try{
