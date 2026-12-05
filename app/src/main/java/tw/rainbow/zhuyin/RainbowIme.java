@@ -242,8 +242,13 @@ public class RainbowIme extends InputMethodService {
         final boolean message=target==null||target.editingMessage();
         final Handler main=new Handler(Looper.getMainLooper());
         final boolean traditional=pref.getBoolean("qwenTraditional",true);
-        p.listening=true;p.status.setText("AI 語音：準備錄音…（停頓2秒自動結束）");
-        v.record(getApplicationContext(),traditional,
+        final boolean autoInsert=pref.getBoolean("aiAutoInsert",false);
+        final int silence=Math.max(1,Math.min(10,pref.getInt("aiSilence",2)));
+        final int duration=pref.getInt("aiDuration",30);
+        final boolean reuse=pref.getBoolean("aiReuseModel",true);
+        final int initialStart=selectionStart,initialEnd=selectionEnd;
+        p.listening=true;p.status.setText("AI 語音：準備錄音…（停頓"+silence+"秒自動結束）");
+        v.record(getApplicationContext(),traditional,silence,duration,reuse,
             status->main.post(()->{
                 if(qwenVoice==v&&voicePanel==p&&session==token&&isInputViewShown()){
                     if(status.contains("辨識中")){p.listening=false;p.waiting=true;}
@@ -255,7 +260,11 @@ public class RainbowIme extends InputMethodService {
                 p.listening=false;p.waiting=false;
                 if(error!=null){qwenVoice=null;p.status.setText(error+"｜再按 AI 重試");return;}
                 if(translation!=target||(target!=null&&target.editingMessage()!=message)){stopSpeech();return;}
-                p.status.setText("AI 語音完成｜點文字插入，再按 AI 取消");
+                // Never automatically write into a different editor or a moved selection.
+                if(autoInsert&&initialStart>=0&&initialEnd>=0&&selectionStart==initialStart&&selectionEnd==initialEnd&&getCurrentInputConnection()!=null&&(target==null||message)){
+                    commit(result);stopSpeech();return;
+                }
+                p.status.setText(autoInsert?"AI 語音完成｜編輯位置需確認，點文字插入":"AI 語音完成｜點文字插入，再按 AI 取消");
                 p.partial(result);p.preview.setMaxLines(4);p.preview.setOnClickListener(view->{
                     if(qwenVoice==v&&voicePanel==p&&session==token&&!sensitive&&isInputViewShown()&&translation==target&&(target==null||target.editingMessage()==message)){
                         commit(result);stopSpeech();

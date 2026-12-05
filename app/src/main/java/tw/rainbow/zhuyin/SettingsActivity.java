@@ -38,7 +38,7 @@ public class SettingsActivity extends Activity {
     @Override protected void onDestroy(){cancelQwenDownload.set(true);super.onDestroy();}
     @Override public void onCreate(Bundle b) { super.onCreate(b); p=getSharedPreferences("style",0);
         ScrollView scroll=new ScrollView(this); LinearLayout l=new LinearLayout(this); l.setOrientation(1); l.setPadding(24,24,24,24); scroll.addView(l); setContentView(scroll);
-        TextView title=new TextView(this); title.setText("七彩注音輸入法 V1.0 TEST20\n獨立鍵盤原型・繁體中文"); title.setTextSize(24); l.addView(title);
+        TextView title=new TextView(this); title.setText("七彩注音輸入法 V1.0 TEST21\n獨立鍵盤原型・繁體中文"); title.setTextSize(24); l.addView(title);
         button(l,"1. 啟用七彩注音輸入法",()->startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)));
         button(l,"2. 切換目前輸入法",()->((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showInputMethodPicker());
         toggle(l,"整體七彩外框","outer",true); toggle(l,"個別按鍵七彩外框","keys",true); toggle(l,"按鍵音效","sound",false); seek(l,"音效音量（受系統音效設定影響）","soundVolume",0,100,60); toggle(l,"按鍵震動","vibration",false); seek(l,"震動時間（毫秒）","vibrationMs",5,60,18); seek(l,"震動強度（硬體支援時）","vibrationStrength",1,100,50);
@@ -49,8 +49,18 @@ public class SettingsActivity extends Activity {
         seek(l,"內螢幕手寫區高度（%）","handHeightInner",80,200,p.getInt("handHeight",130)); seek(l,"外螢幕手寫區高度（%）","handHeightOuter",80,175,p.getInt("handHeight",130)); toggle(l,"手寫辨識成功後自動清除筆跡（保留候選字）","handAutoClear",true); seek(l,"停筆後自動辨識時間（毫秒）","handIdle",400,1800,800); seek(l,"手寫區外框粗細（dp）","handBorder",1,10,4); toggle(l,"七彩手寫筆跡","inkRainbow",true); seek(l,"手寫筆跡粗細","inkWidth",2,12,5); seek(l,"手寫固定色相","inkHue",0,359,180);
         TextView intl=new TextView(this);intl.setText("國際鍵盤：點地球切換 12 種語言。變音鍵提供額外字元；日韓尚未整合完整組字／轉換引擎。Google 翻譯：在鍵盤按翻譯，選原文與譯文語言，在鍵盤上方小型翻譯欄輸入草稿，停頓後自動預覽，按插入譯文才寫入聊天框。插入後自動切至訊息編輯；點原文框或編輯切換鈕可回到原文，退格與長按刪除只作用在目前編輯目標。首次下載模型需網路，中文模型不區分繁簡。草稿不保存，不讀取聊天紀錄或剪貼簿。\n翻譯技術由 Google 提供。");l.addView(intl);translationUpdates(l);
         TextView info=new TextView(this); info.setText("語音：只在主動按麥克風時啟動 Google 語音服務（若已安裝且可用）。語音可能由該服務傳送至雲端。手寫：Google 台灣中文模型需先主動下載，完成後筆跡在裝置上辨識。Google 語音辨識完成後自動插入目前文字欄，翻譯開啟時則填入原文草稿；再按麥克風可結束錄音。翻譯：選語言後可直接按下載（不需輸入文字），也可按翻譯下載所需模型；支援行動網路，模型就緒後在裝置端翻譯。已加入小麥注音離線字詞資料；目前支援單字及最多四字的詞組查詢，非完整 Rime 引擎。請勿用於正式輸入或輸入敏感資料測試。"); l.addView(info);
-        TextView qwenInfo=new TextView(this);qwenInfo.setText("AI 語音（SenseVoice Small INT8，實驗）：初次下載約240MB，建議 Wi-Fi，預留至少500MB空間。按 AI 麥克風開始錄音，停頓約2秒自動停止，或再按停止（最長30秒），顯示即時收音強度，手機離線辨識，點結果插入。音訊只在記憶體中處理，不上傳或儲存。離開鍵盤即取消錄音。");l.addView(qwenInfo);
+        TextView qwenInfo=new TextView(this);qwenInfo.setText("AI 語音（SenseVoice Small INT8，實驗）：初次下載約240MB，建議 Wi-Fi，預留至少500MB空間。按 AI 麥克風開始錄音，依設定的停頓時間自動停止，或再按停止（最長30／60／120秒），顯示即時收音強度，手機離線辨識，可選自動插入或點結果插入。長錄音會分段辨識。音訊只在記憶體中處理，不上傳或儲存。離開鍵盤即取消錄音。");l.addView(qwenInfo);
         toggle(l,"AI 語音中文轉繁體（Android 10以上）","qwenTraditional",true);
+        toggle(l,"AI 語音辨識後自動插入文字（編輯位置不變時）","aiAutoInsert",false);
+        seek(l,"AI 語音停頓等待（秒）","aiSilence",1,10,2);
+        TextView durationTitle=new TextView(this);durationTitle.setText("AI 語音單次最長錄音時間");l.addView(durationTitle);
+        RadioGroup durations=new RadioGroup(this);int[] seconds={30,60,120};
+        for(int i=0;i<seconds.length;i++){RadioButton choice=new RadioButton(this);choice.setId(410+i);choice.setText(seconds[i]+" 秒");durations.addView(choice);}
+        int savedDuration=p.getInt("aiDuration",30);durations.check(savedDuration==120?412:savedDuration==60?411:410);
+        durations.setOnCheckedChangeListener((g,id)->{if(id>=410&&id<=412)p.edit().putInt("aiDuration",seconds[id-410]).apply();});l.addView(durations);
+        Switch reuseAi=new Switch(this);reuseAi.setText("AI 語音模型短暫保留（45秒內重複使用）");reuseAi.setChecked(p.getBoolean("aiReuseModel",true));
+        reuseAi.setOnCheckedChangeListener((v,checked)->{p.edit().putBoolean("aiReuseModel",checked).apply();if(!checked)QwenVoice.clearIdleCache();});l.addView(reuseAi);
+        TextView cacheInfo=new TextView(this);cacheInfo.setText("短暫保留可減少連續語音輸入重新載入模型的時間，但會暫時占用記憶體。自動插入在翻譯原文草稿或游標位置無法確認時仍會要求手動點選。");l.addView(cacheInfo);
         TextView qwenState=new TextView(this);qwenState.setText(QwenVoice.ready(this)?"AI 語音模型：已下載":"AI 語音模型：尚未下載");l.addView(qwenState);
         button(l,"下載／驗證 AI 語音模型（約240MB）",()->{
             if(QwenVoice.running.get()||QwenVoice.downloading.get()){qwenState.setText("AI 語音正在處理，請勿重複啟動");return;}

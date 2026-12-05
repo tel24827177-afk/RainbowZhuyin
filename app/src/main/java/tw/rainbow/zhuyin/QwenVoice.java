@@ -38,6 +38,7 @@ final class QwenVoice {
         return HASHES[i].equals(hex(d.digest()));
     }
     static void download(Context c,AtomicBoolean cancel,Progress p) throws Exception{
+        clearIdleCache();
         File root=dir(c);if(!root.isDirectory()&&!root.mkdirs())throw new IOException("無法建立模型資料夾");
         new File(root,"verified-v1").delete();
         if(root.getUsableSpace()<260000000L)throw new IOException("手機空間不足");
@@ -81,17 +82,61 @@ final class QwenVoice {
         if(f.isDirectory()){File[] children=f.listFiles();if(children==null)return false;for(File child:children)if(!deleteTree(child))return false;}
         return f.delete();
     }
-    static final int RATE=16000, MAX_SECONDS=30;
+    static final int RATE=16000;
+    private static final Object cacheLock=new Object();
+    private static final android.os.Handler cacheHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private static OfflineRecognizer cachedRecognizer;
+    private static final Runnable expireCache=()->{synchronized(cacheLock){if(!running.get())clearCacheLocked();}};
+    private static void clearCacheLocked(){
+        cacheHandler.removeCallbacks(expireCache);
+        if(cachedRecognizer!=null){try{cachedRecognizer.release();}finally{cachedRecognizer=null;}}
+    }
+    static void clearIdleCache(){synchronized(cacheLock){if(!running.get())clearCacheLocked();}}
+    private static OfflineRecognizer obtain(OfflineRecognizerConfig cfg,boolean reuse){
+        synchronized(cacheLock){
+            cacheHandler.removeCallbacks(expireCache);
+            if(!reuse)clearCacheLocked();
+            if(cachedRecognizer!=null)return cachedRecognizer;
+            OfflineRecognizer r=new OfflineRecognizer(null,cfg);
+            if(reuse)cachedRecognizer=r;
+            return r;
+        }
+    }
+    private static void finishRecognizer(OfflineRecognizer r,boolean reusable){
+        synchronized(cacheLock){
+            if(r==null)return;
+            if(r==cachedRecognizer){
+                if(reusable){cacheHandler.removeCallbacks(expireCache);cacheHandler.postDelayed(expireCache,45000);}
+                else clearCacheLocked();
+            }else r.release();
+        }
+    }
+    // For extended recordings, choose a quiet boundary near the end of each 30-second chunk.
+    private static int segmentEnd(float[] data,int start,int count){
+        int limit=Math.min(count,start+RATE*30);
+        if(limit==count)return count;
+        int window=RATE/10,best=limit;double lowest=Double.MAX_VALUE;
+        for(int i=limit-RATE*3;i<=limit-window;i+=window){
+            double energy=0;for(int j=i;j<i+window;j++)energy+=data[j]*data[j];
+            if(energy<=lowest){lowest=energy;best=i+window/2;}
+        }
+        return best;
+    }
     volatile boolean stop=false,cancel=false;
     void end(){stop=true;}
     void cancel(){cancel=true;stop=true;}
-    void record(Context context,boolean traditional,Progress progress,Done done){
+    void record(Context context,boolean traditional,int silenceSeconds,int maxSeconds,boolean reuse,Progress progress,Done done){
+        final int silence=Math.max(1,Math.min(10,silenceSeconds));
+        final int duration=maxSeconds==120?120:maxSeconds==60?60:30;
         if(!running.compareAndSet(false,true)){done.finish("","上一段 AI 語音仍在處理");return;}
         new Thread(()->{
-            AudioRecord mic=null;float[] data=new float[RATE*MAX_SECONDS];int count=0;String result="",error=null;
+            AudioRecord mic=null;float[] data=null;int count=0;String result="",error=null;
+            OfflineRecognizer recognizer=null;boolean healthy=false;
             try{
                 if(cancel)return;
+                if(downloading.get())throw new IOException("AI 模型正在下載或驗證，請稍後重試");
                 if(!ready(context))throw new IOException("請先下載 AI 語音模型");
+                data=new float[RATE*duration];
                 int buf=AudioRecord.getMinBufferSize(RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
                 if(buf<=0)throw new IOException("麥克風格式不支援");
                 mic=new AudioRecord(MediaRecorder.AudioSource.MIC,RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(buf,6400));
@@ -99,7 +144,7 @@ final class QwenVoice {
                 if(stop||cancel)return;
                 mic.startRecording();
                 if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IOException("麥克風未開始錄音");
-                progress.show("AI 語音錄音中｜再按一次結束（最長30秒）");
+                progress.show("AI 語音錄音中｜停頓"+silence+"秒或再按結束（最長"+duration+"秒）");
                 short[] samples=new short[1600];
                 int lastVoice=0,lastMeter=0;float peakRms=0;boolean heard=false;
                 while(!stop&&!cancel&&count<data.length){
@@ -118,7 +163,7 @@ final class QwenVoice {
                         for(int j=0;j<10;j++)meter.append(j<bars?"▰":"▱");
                         progress.show("AI 錄音 "+String.format(java.util.Locale.ROOT,"%.1f",count/(float)RATE)+"秒｜"+meter+" "+(heard?"已收音":"請說話"));
                     }
-                    if(heard&&count-lastVoice>=RATE*2&&count>=RATE*2)break;
+                    if(heard&&count-lastVoice>=RATE*silence&&count>=RATE*silence)break;
                 }
                 Arrays.fill(samples,(short)0);
                 mic.stop();mic.release();mic=null;
@@ -142,25 +187,38 @@ final class QwenVoice {
                 cfg.setFeatConfig(new FeatureConfig(RATE,80,0.0f));
                 cfg.setModelConfig(model);
                 cfg.setDecodingMethod("greedy_search");
-                OfflineRecognizer recognizer=null;OfflineStream stream=null;
-                float[] audio=Arrays.copyOf(data,count);
-                try{
+                if(cancel)return;
+                recognizer=obtain(cfg,reuse);
+                if(cancel)return;
+                StringBuilder combined=new StringBuilder();
+                int start=0,part=0;
+                while(start<count){
                     if(cancel)return;
-                    recognizer=new OfflineRecognizer(null,cfg);
-                    if(cancel)return;
-                    stream=recognizer.createStream();
-                    stream.acceptWaveform(audio,RATE);
-                    if(cancel)return;
-                    recognizer.decode(stream);
-                    result=recognizer.getResult(stream).getText();
-                    if(result==null)result="";
-                    if(traditional&&Build.VERSION.SDK_INT>=29){
-                        try{result=android.icu.text.Transliterator.getInstance("Simplified-Traditional").transliterate(result);}catch(RuntimeException ignored){}
+                    int end=segmentEnd(data,start,count);
+                    if(count>RATE*30)progress.show("AI 語音：本機辨識中…第 "+(++part)+" 段");
+                    float[] audio=Arrays.copyOfRange(data,start,end);
+                    OfflineStream stream=null;
+                    try{
+                        stream=recognizer.createStream();
+                        stream.acceptWaveform(audio,RATE);
+                        if(cancel)return;
+                        recognizer.decode(stream);
+                        String piece=recognizer.getResult(stream).getText();
+                        if(piece!=null&&!piece.trim().isEmpty()){
+                            String clean=piece.trim();
+                            if(combined.length()>0&&combined.charAt(combined.length()-1)<128&&clean.charAt(0)<128&&Character.isLetterOrDigit(combined.charAt(combined.length()-1))&&Character.isLetterOrDigit(clean.charAt(0)))combined.append(' ');
+                            combined.append(clean);
+                        }
+                    }finally{
+                        Arrays.fill(audio,0f);
+                        if(stream!=null)stream.release();
                     }
-                }finally{
-                    Arrays.fill(audio,0f);
-                    if(stream!=null)stream.release();
-                    if(recognizer!=null)recognizer.release();
+                    start=end;
+                }
+                healthy=true;
+                result=combined.toString();
+                if(traditional&&Build.VERSION.SDK_INT>=29){
+                    try{result=android.icu.text.Transliterator.getInstance("Simplified-Traditional").transliterate(result);}catch(RuntimeException ignored){}
                 }
                 result=result.trim();
                 if(result.isEmpty())error="已收到聲音，但 SenseVoice 無文字結果（"+String.format(java.util.Locale.ROOT,"%.1f",count/(float)RATE)+"秒）";
@@ -168,7 +226,11 @@ final class QwenVoice {
             catch(OutOfMemoryError e){error="手機記憶體不足，請改用 Google 語音";}
             finally{
                 if(mic!=null){try{mic.stop();}catch(Exception ignored){}mic.release();}
-                Arrays.fill(data,0f);running.set(false);
+                if(data!=null)Arrays.fill(data,0f);
+                try{finishRecognizer(recognizer,healthy&&reuse&&!cancel);}catch(RuntimeException|LinkageError ignored){}
+                running.set(false);
+                // If a recording ended before acquiring a recognizer, expire any previous cache too.
+                if(recognizer==null){synchronized(cacheLock){cacheHandler.removeCallbacks(expireCache);cacheHandler.postDelayed(expireCache,45000);}}
                 if(!cancel)done.finish(result,error);
             }
         },"sensevoice-offline-voice").start();
