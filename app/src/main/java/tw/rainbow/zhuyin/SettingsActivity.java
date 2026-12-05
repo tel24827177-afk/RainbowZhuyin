@@ -26,6 +26,7 @@ public class SettingsActivity extends Activity {
         translationUpdateState=new TextView(this);translationUpdateState.setText(TranslationUpdateJob.describe(this));l.addView(translationUpdateState);
         automatic.setOnCheckedChangeListener((v,enabled)->{p.edit().putBoolean("translationAutoUpdate",enabled).apply();TranslationUpdateJob.configurePeriodic(this);translationUpdateState.setText(TranslationUpdateJob.describe(this));});
         wifi.setOnCheckedChangeListener((v,enabled)->{p.edit().putBoolean("translationUpdateWifi",enabled).apply();TranslationUpdateJob.configurePeriodic(this);TranslationUpdateJob.cancelManual(this);translationUpdateState.setText(TranslationUpdateJob.describe(this));});
+        button(l,"管理各國翻譯語言模型",()->startActivity(new Intent(this,TranslationModelsActivity.class)));
         button(l,"立即檢查／更新已下載語言",()->{
             if(!p.getBoolean("translationUpdateWifi",true)){
                 new android.app.AlertDialog.Builder(this).setTitle("更新翻譯模型").setMessage("可能使用行動數據。是否開始檢查及下載新版模型？").setNegativeButton("取消",null).setPositiveButton("開始",(d,w)->TranslationUpdateJob.requestManual(this)).show();
@@ -37,7 +38,7 @@ public class SettingsActivity extends Activity {
     @Override protected void onDestroy(){cancelQwenDownload.set(true);super.onDestroy();}
     @Override public void onCreate(Bundle b) { super.onCreate(b); p=getSharedPreferences("style",0);
         ScrollView scroll=new ScrollView(this); LinearLayout l=new LinearLayout(this); l.setOrientation(1); l.setPadding(24,24,24,24); scroll.addView(l); setContentView(scroll);
-        TextView title=new TextView(this); title.setText("七彩注音輸入法 V1.0 TEST19\n獨立鍵盤原型・繁體中文"); title.setTextSize(24); l.addView(title);
+        TextView title=new TextView(this); title.setText("七彩注音輸入法 V1.0 TEST20\n獨立鍵盤原型・繁體中文"); title.setTextSize(24); l.addView(title);
         button(l,"1. 啟用七彩注音輸入法",()->startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)));
         button(l,"2. 切換目前輸入法",()->((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showInputMethodPicker());
         toggle(l,"整體七彩外框","outer",true); toggle(l,"個別按鍵七彩外框","keys",true); toggle(l,"按鍵音效","sound",false); seek(l,"音效音量（受系統音效設定影響）","soundVolume",0,100,60); toggle(l,"按鍵震動","vibration",false); seek(l,"震動時間（毫秒）","vibrationMs",5,60,18); seek(l,"震動強度（硬體支援時）","vibrationStrength",1,100,50);

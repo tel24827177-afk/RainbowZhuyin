@@ -90,18 +90,18 @@ public final class TranslationUpdateJob extends JobService {
             main.post(()->{
                 if(active!=this||stopped)return;
                 prefs(TranslationUpdateJob.this).edit().putLong("translationLastCheck",System.currentTimeMillis()).putString("translationUpdateResult",summary).apply();
-                active=null;jobFinished(params,again);
+                active=null;TranslationModelsActivity.modelOperation.set(false);jobFinished(params,again);
             });
         }
     }
     @Override public boolean onStartJob(JobParameters p){
         if(p.getJobId()==PERIODIC&&!prefs(this).getBoolean("translationAutoUpdate",false))return false;
-        if(active!=null)return false;
+        if(active!=null||!TranslationModelsActivity.modelOperation.compareAndSet(false,true)){main.post(()->jobFinished(p,true));return true;}
         Run run=new Run(p);active=run;run.thread=new Thread(run,"translation-model-update");run.thread.start();return true;
     }
     @Override public boolean onStopJob(JobParameters p){
         if(active!=null&&active.params.getJobId()==p.getJobId()){
-            Run r=active;r.stopped=true;active=null;r.thread.interrupt();
+            Run r=active;r.stopped=true;active=null;r.thread.interrupt();TranslationModelsActivity.modelOperation.set(false);
             prefs(this).edit().putString("translationUpdateResult","檢查中斷，系統可能稍後重試").apply();
         }
         return p.getJobId()==MANUAL||prefs(this).getBoolean("translationAutoUpdate",false);
