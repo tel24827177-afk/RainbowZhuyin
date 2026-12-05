@@ -10,11 +10,34 @@ import android.widget.*;
 
 public class SettingsActivity extends Activity {
     SharedPreferences p;
+    TextView translationUpdateState;
+    final android.os.Handler translationStatusHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    final Runnable translationStatusRefresh=new Runnable(){public void run(){
+        if(translationUpdateState!=null)translationUpdateState.setText(TranslationUpdateJob.describe(SettingsActivity.this));
+        translationStatusHandler.postDelayed(this,1500);
+    }};
+    @Override protected void onResume(){super.onResume();TranslationUpdateJob.ensurePeriodic(this);translationStatusHandler.removeCallbacks(translationStatusRefresh);translationStatusHandler.post(translationStatusRefresh);}
+    @Override protected void onPause(){translationStatusHandler.removeCallbacks(translationStatusRefresh);super.onPause();}
+    void translationUpdates(LinearLayout l){
+        TextView heading=new TextView(this);heading.setText("Google 翻譯語言模型更新");heading.setTextSize(20);l.addView(heading);
+        TextView description=new TextView(this);description.setText("翻譯 SDK：17.0.3。只檢查已下載的語言模型；有新版時由 Google ML Kit 嘗試下載，不會預先刪除模型。每7天排程一次，實際時間由 Android 決定。SDK 更新仍須安裝新版 APK。");l.addView(description);
+        Switch automatic=new Switch(this);automatic.setText("每7天自動檢查及更新語言模型");automatic.setChecked(p.getBoolean("translationAutoUpdate",false));l.addView(automatic);
+        Switch wifi=new Switch(this);wifi.setText("僅使用 Wi-Fi 更新");wifi.setChecked(p.getBoolean("translationUpdateWifi",true));l.addView(wifi);
+        translationUpdateState=new TextView(this);translationUpdateState.setText(TranslationUpdateJob.describe(this));l.addView(translationUpdateState);
+        automatic.setOnCheckedChangeListener((v,enabled)->{p.edit().putBoolean("translationAutoUpdate",enabled).apply();TranslationUpdateJob.configurePeriodic(this);translationUpdateState.setText(TranslationUpdateJob.describe(this));});
+        wifi.setOnCheckedChangeListener((v,enabled)->{p.edit().putBoolean("translationUpdateWifi",enabled).apply();TranslationUpdateJob.configurePeriodic(this);TranslationUpdateJob.cancelManual(this);translationUpdateState.setText(TranslationUpdateJob.describe(this));});
+        button(l,"立即檢查／更新已下載語言",()->{
+            if(!p.getBoolean("translationUpdateWifi",true)){
+                new android.app.AlertDialog.Builder(this).setTitle("更新翻譯模型").setMessage("可能使用行動數據。是否開始檢查及下載新版模型？").setNegativeButton("取消",null).setPositiveButton("開始",(d,w)->TranslationUpdateJob.requestManual(this)).show();
+            }else TranslationUpdateJob.requestManual(this);
+            translationUpdateState.setText(TranslationUpdateJob.describe(this));
+        });
+    }
     final java.util.concurrent.atomic.AtomicBoolean cancelQwenDownload=new java.util.concurrent.atomic.AtomicBoolean(false);
     @Override protected void onDestroy(){cancelQwenDownload.set(true);super.onDestroy();}
     @Override public void onCreate(Bundle b) { super.onCreate(b); p=getSharedPreferences("style",0);
         ScrollView scroll=new ScrollView(this); LinearLayout l=new LinearLayout(this); l.setOrientation(1); l.setPadding(24,24,24,24); scroll.addView(l); setContentView(scroll);
-        TextView title=new TextView(this); title.setText("七彩注音輸入法 V1.0 TEST18\n獨立鍵盤原型・繁體中文"); title.setTextSize(24); l.addView(title);
+        TextView title=new TextView(this); title.setText("七彩注音輸入法 V1.0 TEST19\n獨立鍵盤原型・繁體中文"); title.setTextSize(24); l.addView(title);
         button(l,"1. 啟用七彩注音輸入法",()->startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)));
         button(l,"2. 切換目前輸入法",()->((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showInputMethodPicker());
         toggle(l,"整體七彩外框","outer",true); toggle(l,"個別按鍵七彩外框","keys",true); toggle(l,"按鍵音效","sound",false); seek(l,"音效音量（受系統音效設定影響）","soundVolume",0,100,60); toggle(l,"按鍵震動","vibration",false); seek(l,"震動時間（毫秒）","vibrationMs",5,60,18); seek(l,"震動強度（硬體支援時）","vibrationStrength",1,100,50);
@@ -23,7 +46,7 @@ public class SettingsActivity extends Activity {
         chooseTheme(l); toggle(l,"獨立自訂整片鍵盤背景（不改按鍵底色）","overrideBackground",false); toggle(l,"七彩邊框（關閉使用自訂固定色）","rainbowBorder",true); toggle(l,"七彩文字","rainbowText",true); toggle(l,"使用自訂固定文字色","fixedText",false); color(l,"自訂鍵盤底色","customBackground",0xff202b40); color(l,"自訂按鍵底色","customKey",0xff34445a); color(l,"自訂固定邊框色","customBorder",0xff00e5ff); color(l,"自訂固定文字色","customText",0xffffffff);
         TextView tips=new TextView(this);tips.setText("配色及尺寸設定於重新叫出鍵盤時套用。白色主題建議關閉七彩文字；開啟獨立自訂整片鍵盤背景即可保留現有按鍵皮膚，單獨更換整片底色。自訂按鍵色需選自訂主題。⋯ → 調整大小：拖曳四邊及中央移動鍵，重設或完成；內外螢幕分開儲存。原有高度及寬度滑桿仍可使用。⋯ 也提供游標、全選、快速標點；表情頁可切換六類 Unicode 表情／顏文字。");l.addView(tips);
         seek(l,"內螢幕手寫區高度（%）","handHeightInner",80,200,p.getInt("handHeight",130)); seek(l,"外螢幕手寫區高度（%）","handHeightOuter",80,175,p.getInt("handHeight",130)); toggle(l,"手寫辨識成功後自動清除筆跡（保留候選字）","handAutoClear",true); seek(l,"停筆後自動辨識時間（毫秒）","handIdle",400,1800,800); seek(l,"手寫區外框粗細（dp）","handBorder",1,10,4); toggle(l,"七彩手寫筆跡","inkRainbow",true); seek(l,"手寫筆跡粗細","inkWidth",2,12,5); seek(l,"手寫固定色相","inkHue",0,359,180);
-        TextView intl=new TextView(this);intl.setText("國際鍵盤：點地球切換 12 種語言。變音鍵提供額外字元；日韓尚未整合完整組字／轉換引擎。Google 翻譯：在鍵盤按翻譯，選原文與譯文語言，在鍵盤上方小型翻譯欄輸入草稿，停頓後自動預覽，按插入譯文才寫入聊天框。插入後自動切至訊息編輯；點原文框或編輯切換鈕可回到原文，退格與長按刪除只作用在目前編輯目標。首次下載模型需網路，中文模型不區分繁簡。草稿不保存，不讀取聊天紀錄或剪貼簿。\n翻譯技術由 Google 提供。");l.addView(intl);
+        TextView intl=new TextView(this);intl.setText("國際鍵盤：點地球切換 12 種語言。變音鍵提供額外字元；日韓尚未整合完整組字／轉換引擎。Google 翻譯：在鍵盤按翻譯，選原文與譯文語言，在鍵盤上方小型翻譯欄輸入草稿，停頓後自動預覽，按插入譯文才寫入聊天框。插入後自動切至訊息編輯；點原文框或編輯切換鈕可回到原文，退格與長按刪除只作用在目前編輯目標。首次下載模型需網路，中文模型不區分繁簡。草稿不保存，不讀取聊天紀錄或剪貼簿。\n翻譯技術由 Google 提供。");l.addView(intl);translationUpdates(l);
         TextView info=new TextView(this); info.setText("語音：只在主動按麥克風時啟動 Google 語音服務（若已安裝且可用）。語音可能由該服務傳送至雲端。手寫：Google 台灣中文模型需先主動下載，完成後筆跡在裝置上辨識。Google 語音辨識完成後自動插入目前文字欄，翻譯開啟時則填入原文草稿；再按麥克風可結束錄音。翻譯：選語言後可直接按下載（不需輸入文字），也可按翻譯下載所需模型；支援行動網路，模型就緒後在裝置端翻譯。已加入小麥注音離線字詞資料；目前支援單字及最多四字的詞組查詢，非完整 Rime 引擎。請勿用於正式輸入或輸入敏感資料測試。"); l.addView(info);
         TextView qwenInfo=new TextView(this);qwenInfo.setText("AI 語音（SenseVoice Small INT8，實驗）：初次下載約240MB，建議 Wi-Fi，預留至少500MB空間。按 AI 麥克風開始錄音，停頓約2秒自動停止，或再按停止（最長30秒），顯示即時收音強度，手機離線辨識，點結果插入。音訊只在記憶體中處理，不上傳或儲存。離開鍵盤即取消錄音。");l.addView(qwenInfo);
         toggle(l,"AI 語音中文轉繁體（Android 10以上）","qwenTraditional",true);

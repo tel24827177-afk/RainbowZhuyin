@@ -1,4 +1,4 @@
-name: Build RainbowZhuyin TEST18
+name: Build RainbowZhuyin TEST19
 on:
   workflow_dispatch:
   push:
@@ -35,8 +35,29 @@ jobs:
           git -C "$RUNNER_TEMP/mcbopomofo" checkout --detach FETCH_HEAD
           python3 tools/build_zhuyin.py "$RUNNER_TEMP/mcbopomofo" app/src/main/assets
       - run: gradle :app:assembleDebug --no-daemon
-      - run: cp app/build/outputs/apk/debug/app-debug.apk RainbowZhuyin-V1.0-TEST18.apk
+      - name: Sign APK with permanent RainbowZhuyin key
+        shell: bash
+        env:
+          RAINBOW_SIGNING: ${{ secrets.RAINBOW_SIGNING }}
+        run: |
+          set -euo pipefail
+          if [[ "$RAINBOW_SIGNING" != *:* ]]; then
+            echo "::error::Set the repository Actions secret RAINBOW_SIGNING before producing a signed APK."
+            exit 1
+          fi
+          umask 077
+          KEYFILE="$(mktemp "$RUNNER_TEMP/rainbow.XXXXXX")"
+          trap 'rm -f "$KEYFILE"' EXIT
+          export RAINBOW_PASS="${RAINBOW_SIGNING%%:*}"
+          echo "::add-mask::$RAINBOW_PASS"
+          printf '%s' "${RAINBOW_SIGNING#*:}" | base64 --decode > "$KEYFILE"
+          unset RAINBOW_SIGNING
+          SIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$SIGNER" sign --ks "$KEYFILE" --ks-type PKCS12 --ks-key-alias rainbow --ks-pass env:RAINBOW_PASS --key-pass env:RAINBOW_PASS --out RainbowZhuyin-V1.0-TEST19.apk app/build/outputs/apk/debug/app-debug.apk
+          "$SIGNER" verify --verbose --print-certs RainbowZhuyin-V1.0-TEST19.apk | tee "$RUNNER_TEMP/rainbow-cert.txt"
+          grep -Fi 'certificate SHA-256 digest: 797f01a4691a0c26ada63ee9bfd87217c3edbcda8c273562e2b683e1c51fda10' "$RUNNER_TEMP/rainbow-cert.txt"
+          unset RAINBOW_PASS
       - uses: actions/upload-artifact@v4
         with:
-          name: RainbowZhuyin-V1.0-TEST18
-          path: RainbowZhuyin-V1.0-TEST18.apk
+          name: RainbowZhuyin-V1.0-TEST19
+          path: RainbowZhuyin-V1.0-TEST19.apk
