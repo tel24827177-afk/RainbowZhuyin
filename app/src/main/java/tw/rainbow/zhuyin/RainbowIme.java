@@ -57,7 +57,7 @@ public class RainbowIme extends InputMethodService {
         if(voicePanel!=null){if(voicePanel.getParent() instanceof ViewGroup)((ViewGroup)voicePanel.getParent()).removeView(voicePanel);root.addView(voicePanel,0,new LinearLayout.LayoutParams(-1,-2));}
 
         int h=keyHeight(sizePref("height",pref.getInt("height",100)));
-        if(mode==Mode.GIF){gifPanel=new GifPanel(this,gifQuery.toString());root.addView(gifPanel,new LinearLayout.LayoutParams(-1,dp(Math.max(170,Math.min(340,h*5)))));}
+        if(mode==Mode.GIF){gifPanel=new GifPanel(this,gifQuery.toString());int gifHeight=Math.max(170,Math.min(340,h*5));if(inner()){int available=getResources().getConfiguration().screenHeightDp-180;gifHeight+=Math.max(0,Math.min(110,available-gifHeight));}root.addView(gifPanel,new LinearLayout.LayoutParams(-1,dp(gifHeight)));}
         else if(mode==Mode.LANG){for(int i=0;i<InternationalLayouts.NAMES.length;i+=3){LinearLayout r=row();root.addView(r,new LinearLayout.LayoutParams(-1,dp(42)));for(int k=i;k<Math.min(i+3,InternationalLayouts.NAMES.length);k++){final int idx=k;add(r,InternationalLayouts.NAMES[k],1,42,()->selectLanguage(idx));}}bottom(new String[]{"返回"},new float[]{1},h);}
         else if(mode==Mode.INTL||mode==Mode.ACCENT){for(String a:mode==Mode.ACCENT?InternationalLayouts.extras(language,caps):InternationalLayouts.rows(language,caps))letters(a,h);bottom(new String[]{"⇧",mode==Mode.ACCENT?"字母":"變音","123","空白","符","⌫","↵"},new float[]{1,1.2f,1,3,1,1,1},h);}
         else if(mode==Mode.HAND){handwriting=new HandwritingPanel(this);root.addView(handwriting,new LinearLayout.LayoutParams(-1,-2));bottom(new String[]{"123","符","手寫","空白","。","⌫","↵"},new float[]{1.05f,1,1.35f,3.2f,1,1.15f,1.35f},h);}
