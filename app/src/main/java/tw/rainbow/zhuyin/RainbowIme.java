@@ -275,13 +275,13 @@ public class RainbowIme extends InputMethodService {
     void clearHandCandidates(){if(mode==Mode.HAND&&candidates!=null){candidates.removeAllViews();candidateVisibility(false);}}
     void showHandCandidates(List<String> words,java.util.function.Consumer<String> selected){
         if(mode!=Mode.HAND||candidates==null)return;candidates.removeAllViews();
-        for(String word:words){TextView t=new TextView(this);t.setText(word);t.setTextColor(panelTextColor());t.setTextSize(21);t.setGravity(Gravity.CENTER);t.setPadding(dp(12),0,dp(12),0);candidates.addView(t,new LinearLayout.LayoutParams(-2,-1));t.setOnClickListener(v->selected.accept(word));}
+        for(String word:words){TextView t=new TextView(this);t.setText(word);t.setTextColor(panelTextColor());t.setTextSize(21);t.setGravity(Gravity.CENTER);t.setPadding(dp(12),0,dp(12),0);candidates.addView(t,new LinearLayout.LayoutParams(-2,-1));t.setSoundEffectsEnabled(false);t.setOnClickListener(v->{feedback(v);selected.accept(word);});}
         candidateVisibility(!words.isEmpty());
     }
     void refreshCandidates(){if(candidates==null||mode==Mode.HAND)return;candidates.removeAllViews();String z=composing.toString();candidateVisibility(!z.isEmpty()&&mode==Mode.ZH);if(z.isEmpty()||mode!=Mode.ZH)return;for(String word:zhuyinCandidates(z))candidate(word);candidate(z);}
     List<String> zhuyinCandidates(String z){ZhuyinLexicon l=lexicon;if(l!=null)return l.lookup(z);String s=dict.get(z);if(s==null)s=dict.get(z.replaceAll("[ˊˇˋ˙]",""));ArrayList<String> out=new ArrayList<>();if(s!=null)s.codePoints().forEach(cp->out.add(new String(Character.toChars(cp))));return out;}
     boolean commitBest(){List<String> options=zhuyinCandidates(composing.toString());if(options.isEmpty())return false;commit(options.get(0));return true;}
-    void candidate(String s){TextView t=new TextView(this);t.setText(s);t.setTextSize(20);t.setGravity(Gravity.CENTER);t.setTextColor(panelTextColor());t.setPadding(dp(12),0,dp(12),0);candidates.addView(t,new LinearLayout.LayoutParams(-2,-1));t.setOnClickListener(v->commit(s));}
+    void candidate(String s){TextView t=new TextView(this);t.setText(s);t.setTextSize(20);t.setGravity(Gravity.CENTER);t.setTextColor(panelTextColor());t.setPadding(dp(12),0,dp(12),0);candidates.addView(t,new LinearLayout.LayoutParams(-2,-1));t.setSoundEffectsEnabled(false);t.setOnClickListener(v->{feedback(v);commit(s);});}
     void qwen(){
         if(!canVoice())return;
         EditorInfo editorInfo=getCurrentInputEditorInfo();
