@@ -20,9 +20,10 @@ final class ThemeStore {
     static class Style {
         String id="",name="",photo="";
         int preset=2,brightness=65,opacity=25,zoom=100,x=50,y=50;
+        int customBg=0,customKey=0,fixedTextMode=-1; boolean solidBackground=false;
         boolean rainbowBorder=true,rainbowText=true;
-        JSONObject json(){JSONObject o=new JSONObject();try{o.put("id",id).put("name",name).put("photo",photo).put("preset",preset).put("brightness",brightness).put("opacity",opacity).put("zoom",zoom).put("x",x).put("y",y).put("rainbowBorder",rainbowBorder).put("rainbowText",rainbowText);}catch(JSONException ignored){}return o;}
-        static Style read(JSONObject o){Style s=new Style();s.id=o.optString("id");s.name=o.optString("name");s.photo=o.optString("photo");if(!validPhoto(s.photo))s.photo="";s.preset=clamp(o.optInt("preset",2),0,COLORS.length-1);s.brightness=clamp(o.optInt("brightness",65),0,100);s.opacity=clamp(o.optInt("opacity",25),0,100);s.zoom=clamp(o.optInt("zoom",100),100,300);s.x=clamp(o.optInt("x",50),0,100);s.y=clamp(o.optInt("y",50),0,100);s.rainbowBorder=o.optBoolean("rainbowBorder",true);s.rainbowText=o.optBoolean("rainbowText",true);return s;}
+        JSONObject json(){JSONObject o=new JSONObject();try{o.put("id",id).put("name",name).put("photo",photo).put("preset",preset).put("brightness",brightness).put("opacity",opacity).put("zoom",zoom).put("x",x).put("y",y).put("rainbowBorder",rainbowBorder).put("rainbowText",rainbowText).put("customBg",customBg).put("customKey",customKey).put("solidBackground",solidBackground).put("fixedTextMode",fixedTextMode);}catch(JSONException ignored){}return o;}
+        static Style read(JSONObject o){Style s=new Style();s.id=o.optString("id");s.name=o.optString("name");s.photo=o.optString("photo");if(!validPhoto(s.photo))s.photo="";s.preset=clamp(o.optInt("preset",2),0,COLORS.length-1);s.brightness=clamp(o.optInt("brightness",65),0,100);s.opacity=clamp(o.optInt("opacity",25),0,100);s.zoom=clamp(o.optInt("zoom",100),100,300);s.x=clamp(o.optInt("x",50),0,100);s.y=clamp(o.optInt("y",50),0,100);s.rainbowBorder=o.optBoolean("rainbowBorder",true);s.rainbowText=o.optBoolean("rainbowText",true);s.customBg=o.optInt("customBg",0);s.customKey=o.optInt("customKey",0);s.solidBackground=o.optBoolean("solidBackground",false);s.fixedTextMode=clamp(o.optInt("fixedTextMode",-1),-1,1);return s;}
         Style copy(){return read(json());}
     }
     static int clamp(int a,int min,int max){return Math.min(max,Math.max(min,a));}
@@ -42,20 +43,28 @@ final class ThemeStore {
         return name;
     }
     static void cleanup(Context c,SharedPreferences p){Set<String> keep=new HashSet<>();for(Style s:saved(p))keep.add(s.photo);for(boolean inner:new boolean[]{false,true}){Style s=active(p,inner);if(s!=null)keep.add(s.photo);}File[] files=folder(c).listFiles();if(files!=null)for(File f:files)if(validPhoto(f.getName())&&!keep.contains(f.getName()))f.delete();}
+    static void saveActive(SharedPreferences p,boolean inner,Style s){p.edit().putString(slot(inner),s.json().toString()).apply();}
+    static boolean fixedText(SharedPreferences p,Style s){return s==null||s.fixedTextMode<0?p.getBoolean("fixedText",false):s.fixedTextMode==1;}
+    static boolean rainbowText(SharedPreferences p,Style s){return !fixedText(p,s)&&(s==null?p.getBoolean("rainbowText",true):s.rainbowText);}
+    static int[] backgroundColors(Style s){
+        if(s.solidBackground&&s.customBg!=0)return new int[]{s.customBg,s.customBg};
+        if(s.preset==1)return new int[]{0xff202020,0xff414141};
+        return COLORS[s.preset];
+    }
     static int dim(int color,int percent){return Color.rgb(Color.red(color)*percent/100,Color.green(color)*percent/100,Color.blue(color)*percent/100);}
-    static int baseColor(Style s){return dim(s.photo.isEmpty()?COLORS[s.preset][0]:0xff202830,s.brightness);}
-    static boolean light(Style s){int c=baseColor(s);return s.photo.isEmpty()&&(.299*Color.red(c)+.587*Color.green(c)+.114*Color.blue(c))>140;}
-    static int keyColor(Style s){return light(s)?Color.WHITE:0xff151c24;}
+    static int baseColor(Style s){return dim(s.photo.isEmpty()||s.solidBackground?backgroundColors(s)[0]:0xff202830,s.brightness);}
+    static boolean light(Style s){int c=backgroundColors(s)[0];return (s.photo.isEmpty()||s.solidBackground)&&(.299*Color.red(c)+.587*Color.green(c)+.114*Color.blue(c))>140;}
+    static int keyColor(Style s){return s.customKey!=0?s.customKey:light(s)?0xff9aaabd:0xff687887;}
     static int foreground(Style s){return light(s)?0xff18212d:Color.WHITE;}
     static float scale(Bitmap b,float w,float h,Style s){return Math.max(w/b.getWidth(),h/b.getHeight())*s.zoom/100f;}
     static void background(Canvas c,Paint p,float w,float h,Style s,Bitmap b){
         if(w<=0||h<=0)return;p.setShader(null);p.setStyle(Paint.Style.FILL);p.setAlpha(255);
-        if(b!=null&&!b.isRecycled()){
+        if(!s.solidBackground&&b!=null&&!b.isRecycled()){
             float scale=scale(b,w,h,s),bw=b.getWidth()*scale,bh=b.getHeight()*scale;
             float left=-(bw-w)*s.x/100f,top=-(bh-h)*s.y/100f;
             p.setFilterBitmap(true);c.drawBitmap(b,null,new RectF(left,top,left+bw,top+bh),p);
         }else{
-            p.setShader(new LinearGradient(0,0,w,h,COLORS[s.preset],null,Shader.TileMode.CLAMP));c.drawRect(0,0,w,h,p);p.setShader(null);
+            p.setColor(Color.WHITE);p.setShader(new LinearGradient(0,0,w,h,backgroundColors(s),null,Shader.TileMode.CLAMP));c.drawRect(0,0,w,h,p);p.setShader(null);
         }
         if(s.brightness<100){p.setColor(Color.BLACK);p.setAlpha(Math.round(255*(100-s.brightness)/100f));c.drawRect(0,0,w,h,p);p.setAlpha(255);}
     }

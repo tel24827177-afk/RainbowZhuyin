@@ -50,7 +50,7 @@ public final class ThemeActivity extends Activity {
             for(int j=i;j<i+3;j++){
                 if(j>=list.size()){row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));continue;}
                 ThemeStore.Style s=list.get(j);LinearLayout tile=column();LinearLayout.LayoutParams cell=new LinearLayout.LayoutParams(0,-2,1);cell.setMargins(dp(3),dp(3),dp(3),dp(5));row.addView(tile,cell);
-                View sample=new View(this){final Paint paint=new Paint(3);final Bitmap thumb=ThemeStore.thumbnail(ThemeActivity.this,s.photo);@Override protected void onDraw(Canvas c){ThemeStore.background(c,paint,getWidth(),getHeight(),s,thumb);paint.setShader(null);paint.setStyle(Paint.Style.FILL);paint.setColor(ThemeStore.keyColor(s));paint.setAlpha(Math.max(65,s.opacity*255/100));float w=getWidth(),h=getHeight();for(int y=0;y<3;y++)for(int x=0;x<8;x++)c.drawRoundRect(x*w/8+2,h*.25f+y*h*.18f,x*w/8+w/8-2,h*.25f+(y+1)*h*.18f-2,4,4,paint);paint.setAlpha(255);}};
+                View sample=new View(this){final Paint paint=new Paint(3);final Bitmap thumb=ThemeStore.thumbnail(ThemeActivity.this,s.photo);@Override protected void onDraw(Canvas c){ThemeStore.background(c,paint,getWidth(),getHeight(),s,thumb);paint.setShader(null);paint.setStyle(Paint.Style.FILL);paint.setColor(ThemeStore.keyColor(s));paint.setAlpha(s.opacity*255/100);float w=getWidth(),h=getHeight();for(int y=0;y<3;y++)for(int x=0;x<8;x++)c.drawRoundRect(x*w/8+2,h*.25f+y*h*.18f,x*w/8+w/8-2,h*.25f+(y+1)*h*.18f-2,4,4,paint);paint.setAlpha(255);}};
                 tile.addView(sample,new LinearLayout.LayoutParams(-1,dp(76)));
                 boolean selected=active!=null&&(saved?!s.id.isEmpty()&&s.id.equals(active.id):active.id.isEmpty()&&active.photo.isEmpty()&&s.preset==active.preset);
                 TextView t=label(tile,(selected?"✓ ":"")+s.name,13);t.setGravity(Gravity.CENTER);
@@ -115,12 +115,17 @@ public final class ThemeActivity extends Activity {
         editing=true;draft=style;photo=bitmap;freshPhoto=fresh;layout();button(page,"‹ 返回主題",this::gallery);
         label(page,"主題預覽 · "+target(),23);label(page,"拖曳照片調整位置，使用雙指或滑桿縮放。",14);
         preview=new Preview();page.addView(preview,new LinearLayout.LayoutParams(-1,dp(inner?150:190)));
-        slider("背景亮度",0,100,draft.brightness,v->draft.brightness=v);
-        slider("按鍵底色不透明度",0,100,draft.opacity,v->draft.opacity=v);
+        slider("背景亮度（0最暗／100最亮）",0,100,draft.brightness,v->draft.brightness=v);
+        slider("按鍵底色不透明度（0透明／100實色）",0,100,draft.opacity,v->draft.opacity=v);
+        if(draft.preset==1&&photo==null&&!draft.solidBackground)label(page,"純黑主題的亮度可在黑色與炭灰之間調整，方便看出變化。",13);
+        if(draft.solidBackground||draft.customKey!=0)button(page,"恢復主題原本背景及按鍵顏色",()->{draft.solidBackground=false;draft.customBg=0;draft.customKey=0;preview.invalidate();});
         if(photo!=null){slider("照片縮放",100,300,draft.zoom,v->draft.zoom=v);button(page,"照片位置置中",()->{draft.x=50;draft.y=50;preview.invalidate();});}
         Switch border=new Switch(this);border.setText("七彩流動邊框（關閉使用固定色）");border.setChecked(draft.rainbowBorder);page.addView(border);border.setOnCheckedChangeListener((v,on)->{draft.rainbowBorder=on;preview.invalidate();});
-        Switch text=new Switch(this);text.setText("七彩文字");text.setChecked(draft.rainbowText);page.addView(text);text.setOnCheckedChangeListener((v,on)->{draft.rainbowText=on;preview.invalidate();});
-        label(page,"預覽為示意；實際鍵盤會依照你的按鍵大小、間距、固定文字色等設定顯示。照片太亮時可降低亮度或增加按鍵不透明度。",13);
+        Switch text=new Switch(this);text.setText("七彩文字");text.setChecked(ThemeStore.rainbowText(p,draft));page.addView(text);
+        Switch fixed=new Switch(this);fixed.setText("使用自訂固定文字色");fixed.setChecked(ThemeStore.fixedText(p,draft));page.addView(fixed);
+        text.setOnCheckedChangeListener((v,on)->{draft.rainbowText=on;if(on){draft.fixedTextMode=0;fixed.setChecked(false);}preview.invalidate();});
+        fixed.setOnCheckedChangeListener((v,on)->{draft.fixedTextMode=on?1:0;if(on){draft.rainbowText=false;text.setChecked(false);}preview.invalidate();});
+        label(page,"亮度與不透明度會即時預覽，按套用後才會儲存。固定文字色與七彩文字互斥；固定文字色可在主設定修改。實際按鍵尺寸仍依原本設定。",13);
         button(page,"套用至"+target(),()->apply(false,null));
         button(page,"儲存到我的主題並套用",()->{
             if(ThemeStore.saved(p).size()>=40){Toast.makeText(this,"已達40組上限，請先刪除不需要的主題",1).show();return;}
@@ -146,7 +151,7 @@ public final class ThemeActivity extends Activity {
             float gap=dp(2);RectF r=new RectF(x+gap,y+gap,x+w-gap,y+h-gap);paint.setShader(null);paint.setStyle(Paint.Style.FILL);paint.setColor(ThemeStore.keyColor(draft));paint.setAlpha(draft.opacity*255/100);c.drawRoundRect(r,dp(5),dp(5),paint);paint.setAlpha(255);
             int rainbow=Color.HSVToColor(new float[]{(i*30+90)%360,.85f,1f});int edge=draft.rainbowBorder?rainbow:p.getInt("customBorder",0xff00e5ff);
             if(p.getBoolean("keys",true)){paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1.3f));paint.setColor(edge);c.drawRoundRect(r,dp(5),dp(5),paint);}
-            paint.setStyle(Paint.Style.FILL);paint.setColor(draft.rainbowText&&p.getBoolean("keys",true)?edge:p.getBoolean("fixedText",false)?p.getInt("customText",Color.WHITE):ThemeStore.foreground(draft));paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(Math.min(dp(text.length()>1?13:20),h*.56f));c.drawText(text,x+w/2,y+h/2-(paint.ascent()+paint.descent())/2,paint);
+            paint.setStyle(Paint.Style.FILL);paint.setColor(ThemeStore.rainbowText(p,draft)&&p.getBoolean("keys",true)?edge:ThemeStore.fixedText(p,draft)?p.getInt("customText",Color.WHITE):ThemeStore.foreground(draft));paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(Math.min(dp(text.length()>1?13:20),h*.56f));c.drawText(text,x+w/2,y+h/2-(paint.ascent()+paint.descent())/2,paint);
         }
         @Override public boolean onTouchEvent(MotionEvent e){if(photo==null)return false;pinch.onTouchEvent(e);getParent().requestDisallowInterceptTouchEvent(true);
             if(e.getActionMasked()==MotionEvent.ACTION_DOWN){lastX=e.getX();lastY=e.getY();}
