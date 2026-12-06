@@ -19,10 +19,32 @@ public final class ThemeActivity extends Activity {
     ThemeStore.Style draft; Bitmap photo; boolean freshPhoto=false;
     final int PICK=2601;
     int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
-    @Override public void onCreate(Bundle b){super.onCreate(b);p=getSharedPreferences("style",0);inner=getResources().getConfiguration().screenWidthDp>=600;gallery();}
-    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(preview!=null)preview.invalidate();if(cropView!=null)cropView.invalidate();}
+    @Override public void onCreate(Bundle b){super.onCreate(b);if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);p=getSharedPreferences("style",0);inner=getResources().getConfiguration().screenWidthDp>=600;gallery();}
+    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(preview!=null)preview.invalidate();if(cropView!=null)cropView.invalidate();View content=findViewById(android.R.id.content);if(content!=null&&content instanceof ViewGroup&&((ViewGroup)content).getChildCount()>0)((ViewGroup)content).getChildAt(0).requestApplyInsets();}
     LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
-    void layout(){scroll=new ScrollView(this);page=column();page.setPadding(dp(14),dp(12),dp(14),dp(20));scroll.addView(page);setContentView(scroll);}
+    // Android 15+ enforces edge-to-edge for target SDK 35. Keep all theme controls
+    // inside the system-bar/cutout safe area, including fold/unfold and rotation.
+    void setSafeContent(View root,boolean crop){
+        if(Build.VERSION.SDK_INT>=30){
+            final int left=root.getPaddingLeft(),top=root.getPaddingTop(),right=root.getPaddingRight(),bottom=root.getPaddingBottom();
+            root.setOnApplyWindowInsetsListener((v,insets)->{
+                android.graphics.Insets safe=insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                v.setPadding(left+safe.left,top+safe.top,right+safe.right,bottom+safe.bottom);
+                return insets;
+            });
+            WindowInsetsController controller=getWindow().getInsetsController();
+            if(controller!=null){
+                int mask=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(crop?0:mask,mask);
+            }
+        }
+        setContentView(root);
+        if(Build.VERSION.SDK_INT>=30){
+            root.requestApplyInsets();
+            root.post(()->{if(root.isAttachedToWindow())root.requestApplyInsets();});
+        }
+    }
+    void layout(){scroll=new ScrollView(this);page=column();page.setPadding(dp(14),dp(12),dp(14),dp(20));scroll.addView(page);setSafeContent(scroll,false);}
     TextView label(LinearLayout l,String text,int size){TextView v=new TextView(this);v.setText(text);v.setTextSize(size);v.setPadding(0,dp(6),0,dp(6));l.addView(v);return v;}
     Button button(LinearLayout l,String text,Runnable click){Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setOnClickListener(v->click.run());l.addView(b,new LinearLayout.LayoutParams(-1,-2));return b;}
     String target(){return inner?"內螢幕":"外螢幕";}
@@ -157,9 +179,9 @@ public final class ThemeActivity extends Activity {
         if(photo==null)return;
         cropFromPreview=fromPreview;beforeCrop=draft.copy();cropping=true;editing=true;preview=null;
         draft.solidBackground=false;draft.customBg=0;
-        LinearLayout panel=column();panel.setBackgroundColor(Color.BLACK);panel.setPadding(dp(12),dp(8),dp(12),dp(12));
+        LinearLayout panel=column();panel.setBackgroundColor(Color.BLACK);panel.setPadding(dp(12),dp(12),dp(12),dp(16));
         LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);panel.addView(top,new LinearLayout.LayoutParams(-1,-2));
-        Button back=new Button(this);back.setText("‹ 返回");back.setAllCaps(false);top.addView(back,new LinearLayout.LayoutParams(-2,-2));back.setOnClickListener(v->cancelCrop());
+        Button back=new Button(this);back.setText("‹ 返回");back.setAllCaps(false);top.addView(back,new LinearLayout.LayoutParams(-2,dp(48)));back.setOnClickListener(v->cancelCrop());
         TextView heading=new TextView(this);heading.setText("裁切照片 · "+target());heading.setTextColor(Color.WHITE);heading.setTextSize(20);heading.setGravity(Gravity.CENTER);top.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
         TextView help=new TextView(this);help.setText("雙指撥動縮放，拖曳即可移動\n白色框內為鍵盤背景範圍");help.setTextColor(Color.WHITE);help.setTextSize(15);help.setGravity(Gravity.CENTER);help.setPadding(0,dp(8),0,dp(8));panel.addView(help);
         cropView=new CropView();panel.addView(cropView,new LinearLayout.LayoutParams(-1,0,1));
@@ -168,10 +190,10 @@ public final class ThemeActivity extends Activity {
             public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}
             public void onProgressChanged(SeekBar b,int v,boolean user){if(!syncingCropZoom&&cropView!=null)cropView.zoomTo(v+100,cropView.frame.centerX(),cropView.frame.centerY());}
         });
-        LinearLayout actions=new LinearLayout(this);panel.addView(actions,new LinearLayout.LayoutParams(-1,-2));
-        Button reset=new Button(this);reset.setText("重設");actions.addView(reset,new LinearLayout.LayoutParams(0,-2,1));reset.setOnClickListener(v->{draft.zoom=100;draft.x=50;draft.y=50;cropView.invalidate();updateCropZoom();});
-        Button next=new Button(this);next.setText("下一步");actions.addView(next,new LinearLayout.LayoutParams(0,-2,2));next.setOnClickListener(v->{ThemeStore.Style chosen=draft;Bitmap image=photo;boolean fresh=freshPhoto;edit(chosen,image,fresh);});
-        setContentView(panel);updateCropZoom();
+        LinearLayout actions=new LinearLayout(this);actions.setPadding(0,dp(4),0,0);panel.addView(actions,new LinearLayout.LayoutParams(-1,dp(56)));
+        Button reset=new Button(this);reset.setText("重設");LinearLayout.LayoutParams resetParams=new LinearLayout.LayoutParams(0,-1,1);resetParams.setMargins(0,0,dp(4),0);actions.addView(reset,resetParams);reset.setOnClickListener(v->{draft.zoom=100;draft.x=50;draft.y=50;cropView.invalidate();updateCropZoom();});
+        Button next=new Button(this);next.setText("下一步");LinearLayout.LayoutParams nextParams=new LinearLayout.LayoutParams(0,-1,2);nextParams.setMargins(dp(4),0,0,0);actions.addView(next,nextParams);next.setOnClickListener(v->{ThemeStore.Style chosen=draft;Bitmap image=photo;boolean fresh=freshPhoto;edit(chosen,image,fresh);});
+        setSafeContent(panel,true);updateCropZoom();
     }
     void updateCropZoom(){if(cropZoom==null||draft==null)return;syncingCropZoom=true;cropZoom.setProgress(draft.zoom-100);cropZoomText.setText("照片縮放："+draft.zoom+"%");syncingCropZoom=false;}
     void cancelCrop(){if(cropFromPreview&&beforeCrop!=null){ThemeStore.Style previous=beforeCrop;Bitmap image=photo;boolean fresh=freshPhoto;edit(previous,image,fresh);}else gallery();}
