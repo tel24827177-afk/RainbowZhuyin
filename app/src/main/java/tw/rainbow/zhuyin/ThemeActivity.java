@@ -13,20 +13,21 @@ import java.util.*;
 
 public final class ThemeActivity extends Activity {
     android.content.SharedPreferences p;
-    boolean inner,editing=false,importing=false;
+    boolean inner,editing=false,importing=false,cropping=false;
+    CropView cropView; ThemeStore.Style beforeCrop; boolean cropFromPreview; SeekBar cropZoom; TextView cropZoomText; boolean syncingCropZoom;
     LinearLayout page; ScrollView scroll; Preview preview;
     ThemeStore.Style draft; Bitmap photo; boolean freshPhoto=false;
     final int PICK=2601;
     int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle b){super.onCreate(b);p=getSharedPreferences("style",0);inner=getResources().getConfiguration().screenWidthDp>=600;gallery();}
-    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(preview!=null)preview.invalidate();}
+    @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);if(preview!=null)preview.invalidate();if(cropView!=null)cropView.invalidate();}
     LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
     void layout(){scroll=new ScrollView(this);page=column();page.setPadding(dp(14),dp(12),dp(14),dp(20));scroll.addView(page);setContentView(scroll);}
     TextView label(LinearLayout l,String text,int size){TextView v=new TextView(this);v.setText(text);v.setTextSize(size);v.setPadding(0,dp(6),0,dp(6));l.addView(v);return v;}
     Button button(LinearLayout l,String text,Runnable click){Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setOnClickListener(v->click.run());l.addView(b,new LinearLayout.LayoutParams(-1,-2));return b;}
     String target(){return inner?"內螢幕":"外螢幕";}
     void gallery(){
-        editing=false;draft=null;photo=null;freshPhoto=false;preview=null;layout();
+        editing=false;cropping=false;cropView=null;beforeCrop=null;cropZoom=null;cropZoomText=null;draft=null;photo=null;freshPhoto=false;preview=null;layout();
         button(page,"‹ 返回鍵盤設定",this::finish);label(page,"鍵盤主題",27);
         label(page,"選擇要套用的螢幕（內外分開儲存）",15);
         RadioGroup group=new RadioGroup(this);group.setOrientation(RadioGroup.HORIZONTAL);
@@ -108,18 +109,18 @@ public final class ThemeActivity extends Activity {
                     opt.inSampleSize=1;while(Math.max(opt.outWidth,opt.outHeight)/opt.inSampleSize>1600)opt.inSampleSize*=2;opt.inJustDecodeBounds=false;try(InputStream in=getContentResolver().openInputStream(uri)){b=BitmapFactory.decodeStream(in,null,opt);}
                 }
             }catch(Exception|OutOfMemoryError ignored){}
-            final Bitmap loaded=b;runOnUiThread(()->{importing=false;if(isFinishing()||isDestroyed())return;if(loaded==null){Toast.makeText(this,"無法讀取照片，請改選其他圖片",1).show();return;}ThemeStore.Style s=ThemeStore.preset(p,2);s.name="我的照片";s.brightness=65;s.opacity=25;edit(s,loaded,true);});
+            final Bitmap loaded=b;runOnUiThread(()->{importing=false;if(isFinishing()||isDestroyed())return;if(loaded==null){Toast.makeText(this,"無法讀取照片，請改選其他圖片",1).show();return;}ThemeStore.Style s=ThemeStore.preset(p,2);s.name="我的照片";s.brightness=65;s.opacity=25;draft=s;photo=loaded;freshPhoto=true;startCrop(false);});
         },"keyboard-theme-import").start();
     }
     void edit(ThemeStore.Style style,Bitmap bitmap,boolean fresh){
-        editing=true;draft=style;photo=bitmap;freshPhoto=fresh;layout();button(page,"‹ 返回主題",this::gallery);
-        label(page,"主題預覽 · "+target(),23);label(page,"拖曳照片調整位置，使用雙指或滑桿縮放。",14);
-        preview=new Preview();page.addView(preview,new LinearLayout.LayoutParams(-1,dp(inner?150:190)));
+        editing=true;cropping=false;cropView=null;beforeCrop=null;cropZoom=null;cropZoomText=null;draft=style;photo=bitmap;freshPhoto=fresh;layout();button(page,"‹ 返回主題",this::gallery);
+        label(page,"主題預覽 · "+target(),23);label(page,photo==null?"調整背景亮度及按鍵不透明度。":"已選擇照片範圍，可重新裁切或調整亮度。",14);
+        preview=new Preview();float ratio=cropRatio();int pw=Math.min(getResources().getDisplayMetrics().widthPixels-dp(28),Math.round(dp(255)*ratio));LinearLayout.LayoutParams pv=new LinearLayout.LayoutParams(Math.max(dp(100),pw),Math.max(dp(80),Math.round(pw/ratio)));pv.gravity=Gravity.CENTER_HORIZONTAL;page.addView(preview,pv);
         slider("背景亮度（0最暗／100最亮）",0,100,draft.brightness,v->draft.brightness=v);
         slider("按鍵底色不透明度（0透明／100實色）",0,100,draft.opacity,v->draft.opacity=v);
         if(draft.preset==1&&photo==null&&!draft.solidBackground)label(page,"純黑主題的亮度可在黑色與炭灰之間調整，方便看出變化。",13);
         if(draft.solidBackground||draft.customKey!=0)button(page,"恢復主題原本背景及按鍵顏色",()->{draft.solidBackground=false;draft.customBg=0;draft.customKey=0;preview.invalidate();});
-        if(photo!=null){slider("照片縮放",100,300,draft.zoom,v->draft.zoom=v);button(page,"照片位置置中",()->{draft.x=50;draft.y=50;preview.invalidate();});}
+        if(photo!=null){button(page,"重新裁切照片／雙指縮放",()->startCrop(true));}
         Switch border=new Switch(this);border.setText("七彩流動邊框（關閉使用固定色）");border.setChecked(draft.rainbowBorder);page.addView(border);border.setOnCheckedChangeListener((v,on)->{draft.rainbowBorder=on;preview.invalidate();});
         Switch text=new Switch(this);text.setText("七彩文字");text.setChecked(ThemeStore.rainbowText(p,draft));page.addView(text);
         Switch fixed=new Switch(this);fixed.setText("使用自訂固定文字色");fixed.setChecked(ThemeStore.fixedText(p,draft));page.addView(fixed);
@@ -138,10 +139,93 @@ public final class ThemeActivity extends Activity {
         try{if(freshPhoto&&photo!=null)s.photo=ThemeStore.savePhoto(this,photo);if(save){s.id=UUID.randomUUID().toString();s.name=name;ArrayList<ThemeStore.Style> a=ThemeStore.saved(p);a.add(0,s.copy());ThemeStore.saveList(p,a);}p.edit().putString(ThemeStore.slot(inner),s.json().toString()).apply();ThemeStore.cleanup(this,p);Toast.makeText(this,target()+"主題已套用，重新叫出鍵盤即可查看",1).show();gallery();}
         catch(Exception e){Toast.makeText(this,"照片儲存失敗，請確認手機空間",1).show();}
     }
-    @Override public void onBackPressed(){if(editing)gallery();else super.onBackPressed();}
+    @Override public void onBackPressed(){if(cropping)cancelCrop();else if(editing)gallery();else super.onBackPressed();}
+    // Estimate the normal five-row Zhuyin keyboard aspect using the same sizing rules as the IME.
+    // When editing the other display, use a representative width until that display is opened.
+    float cropRatio(){
+        Configuration c=getResources().getConfiguration();boolean currentInner=c.screenWidthDp>=600;
+        String suffix=inner?"Inner":"Outer";
+        int sw=inner==currentInner?c.screenWidthDp:inner?720:360;
+        int sh=inner==currentInner?c.screenHeightDp:inner?780:800;
+        int widthPct=ThemeStore.clamp(p.getInt("areaWidth"+suffix,p.getInt("keyAreaWidth",100)),60,100);
+        int heightPct=ThemeStore.clamp(p.getInt("height"+suffix,p.getInt("height",100)),55,155);
+        int row=Math.max(24,Math.min(Math.round((inner?45:49)*heightPct/100f),(sh-100)/6));
+        int bottom=ThemeStore.clamp(p.getInt("bottomSpace"+suffix,3),0,35);
+        return Math.max(.8f,Math.min(5f,sw*widthPct/100f/(36+row*5+3+bottom)));
+    }
+    void startCrop(boolean fromPreview){
+        if(photo==null)return;
+        cropFromPreview=fromPreview;beforeCrop=draft.copy();cropping=true;editing=true;preview=null;
+        draft.solidBackground=false;draft.customBg=0;
+        LinearLayout panel=column();panel.setBackgroundColor(Color.BLACK);panel.setPadding(dp(12),dp(8),dp(12),dp(12));
+        LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);panel.addView(top,new LinearLayout.LayoutParams(-1,-2));
+        Button back=new Button(this);back.setText("‹ 返回");back.setAllCaps(false);top.addView(back,new LinearLayout.LayoutParams(-2,-2));back.setOnClickListener(v->cancelCrop());
+        TextView heading=new TextView(this);heading.setText("裁切照片 · "+target());heading.setTextColor(Color.WHITE);heading.setTextSize(20);heading.setGravity(Gravity.CENTER);top.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        TextView help=new TextView(this);help.setText("雙指撥動縮放，拖曳即可移動\n白色框內為鍵盤背景範圍");help.setTextColor(Color.WHITE);help.setTextSize(15);help.setGravity(Gravity.CENTER);help.setPadding(0,dp(8),0,dp(8));panel.addView(help);
+        cropView=new CropView();panel.addView(cropView,new LinearLayout.LayoutParams(-1,0,1));
+        cropZoomText=new TextView(this);cropZoomText.setTextColor(Color.WHITE);cropZoomText.setGravity(Gravity.CENTER);panel.addView(cropZoomText,new LinearLayout.LayoutParams(-1,-2));
+        cropZoom=new SeekBar(this);cropZoom.setMax(200);panel.addView(cropZoom,new LinearLayout.LayoutParams(-1,-2));cropZoom.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}
+            public void onProgressChanged(SeekBar b,int v,boolean user){if(!syncingCropZoom&&cropView!=null)cropView.zoomTo(v+100,cropView.frame.centerX(),cropView.frame.centerY());}
+        });
+        LinearLayout actions=new LinearLayout(this);panel.addView(actions,new LinearLayout.LayoutParams(-1,-2));
+        Button reset=new Button(this);reset.setText("重設");actions.addView(reset,new LinearLayout.LayoutParams(0,-2,1));reset.setOnClickListener(v->{draft.zoom=100;draft.x=50;draft.y=50;cropView.invalidate();updateCropZoom();});
+        Button next=new Button(this);next.setText("下一步");actions.addView(next,new LinearLayout.LayoutParams(0,-2,2));next.setOnClickListener(v->{ThemeStore.Style chosen=draft;Bitmap image=photo;boolean fresh=freshPhoto;edit(chosen,image,fresh);});
+        setContentView(panel);updateCropZoom();
+    }
+    void updateCropZoom(){if(cropZoom==null||draft==null)return;syncingCropZoom=true;cropZoom.setProgress(draft.zoom-100);cropZoomText.setText("照片縮放："+draft.zoom+"%");syncingCropZoom=false;}
+    void cancelCrop(){if(cropFromPreview&&beforeCrop!=null){ThemeStore.Style previous=beforeCrop;Bitmap image=photo;boolean fresh=freshPhoto;edit(previous,image,fresh);}else gallery();}
+    final class CropView extends View {
+        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+        final RectF frame=new RectF(), image=new RectF();
+        final ScaleGestureDetector pinch;float lastX,lastY;boolean skipMove;
+        CropView(){super(ThemeActivity.this);setContentDescription("照片裁切區，雙指縮放，單指拖曳");pinch=new ScaleGestureDetector(ThemeActivity.this,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
+            @Override public boolean onScale(ScaleGestureDetector d){zoomTo(Math.round(draft.zoom*d.getScaleFactor()),d.getFocusX(),d.getFocusY());return true;}
+        });}
+        void geometry(){
+            float ratio=cropRatio(),w=getWidth()*.92f,h=w/ratio;
+            if(h>getHeight()*.72f){h=getHeight()*.72f;w=h*ratio;}
+            frame.set((getWidth()-w)/2,(getHeight()-h)/2,(getWidth()+w)/2,(getHeight()+h)/2);
+            if(photo==null||w<=0||h<=0){image.setEmpty();return;}
+            float scale=ThemeStore.scale(photo,w,h,draft),bw=photo.getWidth()*scale,bh=photo.getHeight()*scale;
+            float left=frame.left-(bw-w)*draft.x/100f,top=frame.top-(bh-h)*draft.y/100f;
+            image.set(left,top,left+bw,top+bh);
+        }
+        void position(float left,float top){
+            float dx=image.width()-frame.width(),dy=image.height()-frame.height();
+            draft.x=dx>0.01f?ThemeStore.clamp(Math.round((frame.left-left)*100/dx),0,100):50;
+            draft.y=dy>0.01f?ThemeStore.clamp(Math.round((frame.top-top)*100/dy),0,100):50;
+        }
+        void zoomTo(int zoom,float fx,float fy){
+            geometry();if(image.isEmpty())return;
+            fx=Math.max(frame.left,Math.min(frame.right,fx));fy=Math.max(frame.top,Math.min(frame.bottom,fy));
+            float u=(fx-image.left)/image.width(),v=(fy-image.top)/image.height();
+            draft.zoom=ThemeStore.clamp(zoom,100,300);geometry();position(fx-u*image.width(),fy-v*image.height());invalidate();updateCropZoom();
+        }
+        @Override protected void onDraw(Canvas c){
+            super.onDraw(c);c.drawColor(Color.BLACK);geometry();if(image.isEmpty())return;
+            paint.setStyle(Paint.Style.FILL);paint.setColor(Color.WHITE);paint.setAlpha(255);c.drawBitmap(photo,null,image,paint);
+            paint.setColor(0x99000000);c.drawRect(0,0,getWidth(),frame.top,paint);c.drawRect(0,frame.bottom,getWidth(),getHeight(),paint);c.drawRect(0,frame.top,frame.left,frame.bottom,paint);c.drawRect(frame.right,frame.top,getWidth(),frame.bottom,paint);
+            paint.setStyle(Paint.Style.STROKE);paint.setColor(Color.WHITE);paint.setStrokeWidth(dp(1.5f));c.drawRect(frame,paint);paint.setStyle(Paint.Style.FILL);
+        }
+        @Override public boolean onTouchEvent(MotionEvent e){
+            if(photo==null)return false;pinch.onTouchEvent(e);
+            switch(e.getActionMasked()){
+                case MotionEvent.ACTION_DOWN:lastX=e.getX();lastY=e.getY();skipMove=false;break;
+                case MotionEvent.ACTION_POINTER_DOWN:skipMove=true;break;
+                case MotionEvent.ACTION_POINTER_UP:skipMove=true;break;
+                case MotionEvent.ACTION_MOVE:
+                    if(e.getPointerCount()==1&&!pinch.isInProgress()){float x=e.getX(),y=e.getY();if(!skipMove){geometry();position(image.left+x-lastX,image.top+y-lastY);invalidate();}lastX=x;lastY=y;skipMove=false;}else skipMove=true;
+                    break;
+                case MotionEvent.ACTION_UP:performClick();break;
+                default:break;
+            }return true;
+        }
+        @Override public boolean performClick(){super.performClick();return true;}
+    }
     final class Preview extends View{
-        final Paint paint=new Paint(3);float lastX,lastY;final ScaleGestureDetector pinch;
-        Preview(){super(ThemeActivity.this);pinch=new ScaleGestureDetector(ThemeActivity.this,new ScaleGestureDetector.SimpleOnScaleGestureListener(){public boolean onScale(ScaleGestureDetector d){draft.zoom=ThemeStore.clamp(Math.round(draft.zoom*d.getScaleFactor()),100,300);invalidate();return true;}});}
+        final Paint paint=new Paint(3);
+        Preview(){super(ThemeActivity.this);}
         @Override protected void onDraw(Canvas c){
             float w=getWidth(),h=getHeight();ThemeStore.background(c,paint,w,h,draft,photo);String[] rows={"ㄅㄉˇˋㄓˊ˙ㄚㄞㄢㄦ","ㄆㄊㄍㄐㄔㄗㄧㄛㄟㄣ","ㄇㄋㄎㄑㄕㄘㄨㄜㄠㄤ","ㄈㄌㄏㄒㄖㄙㄩㄝㄡㄥ⌫"};
             for(int y=0;y<rows.length;y++){String row=rows[y];float cell=w/row.length();for(int x=0;x<row.length();x++)key(c,cell*x,h*y/5,cell,h/5,row.substring(x,x+1),x);}
@@ -152,13 +236,6 @@ public final class ThemeActivity extends Activity {
             int rainbow=Color.HSVToColor(new float[]{(i*30+90)%360,.85f,1f});int edge=draft.rainbowBorder?rainbow:p.getInt("customBorder",0xff00e5ff);
             if(p.getBoolean("keys",true)){paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1.3f));paint.setColor(edge);c.drawRoundRect(r,dp(5),dp(5),paint);}
             paint.setStyle(Paint.Style.FILL);paint.setColor(ThemeStore.rainbowText(p,draft)&&p.getBoolean("keys",true)?edge:ThemeStore.fixedText(p,draft)?p.getInt("customText",Color.WHITE):ThemeStore.foreground(draft));paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(Math.min(dp(text.length()>1?13:20),h*.56f));c.drawText(text,x+w/2,y+h/2-(paint.ascent()+paint.descent())/2,paint);
-        }
-        @Override public boolean onTouchEvent(MotionEvent e){if(photo==null)return false;pinch.onTouchEvent(e);getParent().requestDisallowInterceptTouchEvent(true);
-            if(e.getActionMasked()==MotionEvent.ACTION_DOWN){lastX=e.getX();lastY=e.getY();}
-            else if(e.getActionMasked()==MotionEvent.ACTION_MOVE){float x=e.getX(),y=e.getY();if(!pinch.isInProgress()&&e.getPointerCount()==1){float scale=ThemeStore.scale(photo,getWidth(),getHeight(),draft);float dx=photo.getWidth()*scale-getWidth(),dy=photo.getHeight()*scale-getHeight();if(dx>1)draft.x=ThemeStore.clamp(Math.round(draft.x-(x-lastX)*100/dx),0,100);if(dy>1)draft.y=ThemeStore.clamp(Math.round(draft.y-(y-lastY)*100/dy),0,100);invalidate();}lastX=x;lastY=y;}
-            else if(e.getActionMasked()==MotionEvent.ACTION_POINTER_UP){int other=e.getActionIndex()==0?1:0;if(other<e.getPointerCount()){lastX=e.getX(other);lastY=e.getY(other);}}
-            else if(e.getActionMasked()==MotionEvent.ACTION_UP||e.getActionMasked()==MotionEvent.ACTION_CANCEL){getParent().requestDisallowInterceptTouchEvent(false);performClick();}
-            return true;
         }
         @Override public boolean performClick(){super.performClick();return true;}
     }
