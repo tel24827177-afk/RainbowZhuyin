@@ -163,14 +163,14 @@ public final class ThemeActivity extends Activity {
         TextView heading=new TextView(this);heading.setText("裁切照片 · "+target());heading.setTextColor(Color.WHITE);heading.setTextSize(20);heading.setGravity(Gravity.CENTER);top.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
         TextView help=new TextView(this);help.setText("雙指撥動縮放，拖曳即可移動\n白色框內為鍵盤背景範圍");help.setTextColor(Color.WHITE);help.setTextSize(15);help.setGravity(Gravity.CENTER);help.setPadding(0,dp(8),0,dp(8));panel.addView(help);
         cropView=new CropView();panel.addView(cropView,new LinearLayout.LayoutParams(-1,0,1));
-        cropZoomText=new TextView(this);cropZoomText.setTextColor(Color.WHITE);cropZoomText.setGravity(Gravity.CENTER);panel.addView(cropZoomText,new LinearLayout.LayoutParams(-1,-2));
+        cropZoomText=new TextView(this);cropZoomText.setTextColor(Color.WHITE);cropZoomText.setGravity(Gravity.CENTER);panel.addView(cropZoomText,new LinearLayout.LayoutParams(-1,dp(26)));
         cropZoom=new SeekBar(this);cropZoom.setMax(200);panel.addView(cropZoom,new LinearLayout.LayoutParams(-1,-2));cropZoom.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}
             public void onProgressChanged(SeekBar b,int v,boolean user){if(!syncingCropZoom&&cropView!=null)cropView.zoomTo(v+100,cropView.frame.centerX(),cropView.frame.centerY());}
         });
         LinearLayout actions=new LinearLayout(this);panel.addView(actions,new LinearLayout.LayoutParams(-1,dp(52)));
-        Button reset=new Button(this);reset.setText("重設");actions.addView(reset,new LinearLayout.LayoutParams(0,-1,1));reset.setOnClickListener(v->{draft.zoom=100;draft.x=50;draft.y=50;cropView.invalidate();updateCropZoom();});
-        Button next=new Button(this);next.setText("下一步");actions.addView(next,new LinearLayout.LayoutParams(0,-1,2));next.setOnClickListener(v->{ThemeStore.Style chosen=draft;Bitmap image=photo;boolean fresh=freshPhoto;edit(chosen,image,fresh);});
+        Button reset=new Button(this);reset.setText("重設");actions.addView(reset,new LinearLayout.LayoutParams(0,-1,1));reset.setOnClickListener(v->{if(cropView!=null)cropView.resetPosition();});
+        Button next=new Button(this);next.setText("下一步");actions.addView(next,new LinearLayout.LayoutParams(0,-1,2));next.setOnClickListener(v->{if(cropView!=null)cropView.savePosition();ThemeStore.Style chosen=draft;Bitmap image=photo;boolean fresh=freshPhoto;edit(chosen,image,fresh);});
         // Keep the TEST31 Activity lifecycle and window behavior unchanged.
         // Reserve conservative padding even if a vendor does not deliver insets.
         panel.setOnApplyWindowInsetsListener((v,insets)->{
@@ -185,34 +185,65 @@ public final class ThemeActivity extends Activity {
         panel.post(()->{if(panel.isAttachedToWindow())panel.requestApplyInsets();});
         updateCropZoom();
     }
-    void updateCropZoom(){if(cropZoom==null||draft==null)return;syncingCropZoom=true;cropZoom.setProgress(draft.zoom-100);cropZoomText.setText("照片縮放："+draft.zoom+"%");syncingCropZoom=false;}
+    void updateCropZoom(){if(cropZoom==null||draft==null)return;int zoom=cropView==null?draft.zoom:Math.round(cropView.liveZoom);syncingCropZoom=true;if(cropZoom.getProgress()!=zoom-100)cropZoom.setProgress(zoom-100);String title="照片縮放："+zoom+"%";if(!title.contentEquals(cropZoomText.getText()))cropZoomText.setText(title);syncingCropZoom=false;}
     void cancelCrop(){if(cropFromPreview&&beforeCrop!=null){ThemeStore.Style previous=beforeCrop;Bitmap image=photo;boolean fresh=freshPhoto;edit(previous,image,fresh);}else gallery();}
     final class CropView extends View {
         final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
         final RectF frame=new RectF(), image=new RectF();
-        final ScaleGestureDetector pinch;float lastX,lastY;boolean skipMove;
-        CropView(){super(ThemeActivity.this);setContentDescription("照片裁切區，雙指縮放，單指拖曳");pinch=new ScaleGestureDetector(ThemeActivity.this,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
-            @Override public boolean onScale(ScaleGestureDetector d){zoomTo(Math.round(draft.zoom*d.getScaleFactor()),d.getFocusX(),d.getFocusY());return true;}
-        });}
+        final ScaleGestureDetector pinch;
+        float liveZoom=draft.zoom,liveX=draft.x/100f,liveY=draft.y/100f;
+        float lastX,lastY,lastFocusX,lastFocusY;
+        boolean skipMove,scaling;
+        final Runnable syncControls=()->updateCropZoom();
+        CropView(){super(ThemeActivity.this);
+            setContentDescription("照片裁切區，雙指縮放，單指拖曳");
+            pinch=new ScaleGestureDetector(ThemeActivity.this,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
+                @Override public boolean onScaleBegin(ScaleGestureDetector d){
+                    scaling=true;lastFocusX=d.getFocusX();lastFocusY=d.getFocusY();return true;
+                }
+                @Override public boolean onScale(ScaleGestureDetector d){
+                    float fx=d.getFocusX(),fy=d.getFocusY();
+                    transform(liveZoom*d.getScaleFactor(),lastFocusX,lastFocusY,fx,fy);
+                    lastFocusX=fx;lastFocusY=fy;return true;
+                }
+                @Override public void onScaleEnd(ScaleGestureDetector d){scaling=false;savePosition();updateCropZoom();}
+            });
+            pinch.setQuickScaleEnabled(false);
+        }
+        float bound(float v,float lo,float hi){return Math.max(lo,Math.min(hi,v));}
         void geometry(){
             float ratio=cropRatio(),w=getWidth()*.92f,h=w/ratio;
             if(h>getHeight()*.72f){h=getHeight()*.72f;w=h*ratio;}
             frame.set((getWidth()-w)/2,(getHeight()-h)/2,(getWidth()+w)/2,(getHeight()+h)/2);
             if(photo==null||w<=0||h<=0){image.setEmpty();return;}
-            float scale=ThemeStore.scale(photo,w,h,draft),bw=photo.getWidth()*scale,bh=photo.getHeight()*scale;
-            float left=frame.left-(bw-w)*draft.x/100f,top=frame.top-(bh-h)*draft.y/100f;
+            float scale=Math.max(w/photo.getWidth(),h/photo.getHeight())*liveZoom/100f;
+            float bw=photo.getWidth()*scale,bh=photo.getHeight()*scale;
+            float left=frame.left-(bw-w)*liveX,top=frame.top-(bh-h)*liveY;
             image.set(left,top,left+bw,top+bh);
         }
         void position(float left,float top){
             float dx=image.width()-frame.width(),dy=image.height()-frame.height();
-            draft.x=dx>0.01f?ThemeStore.clamp(Math.round((frame.left-left)*100/dx),0,100):50;
-            draft.y=dy>0.01f?ThemeStore.clamp(Math.round((frame.top-top)*100/dy),0,100):50;
+            if(dx>0.01f)liveX=bound((frame.left-left)/dx,0f,1f);
+            if(dy>0.01f)liveY=bound((frame.top-top)/dy,0f,1f);
+        }
+        void savePosition(){
+            draft.zoom=ThemeStore.clamp(Math.round(liveZoom),100,300);
+            draft.x=ThemeStore.clamp(Math.round(liveX*100),0,100);
+            draft.y=ThemeStore.clamp(Math.round(liveY*100),0,100);
+        }
+        void resetPosition(){liveZoom=100;liveX=.5f;liveY=.5f;savePosition();postInvalidateOnAnimation();updateCropZoom();}
+        void queueControls(){removeCallbacks(syncControls);postOnAnimation(syncControls);}
+        void transform(float zoom,float oldX,float oldY,float newX,float newY){
+            geometry();if(image.isEmpty())return;
+            float u=(oldX-image.left)/image.width(),v=(oldY-image.top)/image.height();
+            liveZoom=bound(zoom,100f,300f);geometry();
+            position(newX-u*image.width(),newY-v*image.height());
+            postInvalidateOnAnimation();queueControls();
         }
         void zoomTo(int zoom,float fx,float fy){
             geometry();if(image.isEmpty())return;
-            fx=Math.max(frame.left,Math.min(frame.right,fx));fy=Math.max(frame.top,Math.min(frame.bottom,fy));
-            float u=(fx-image.left)/image.width(),v=(fy-image.top)/image.height();
-            draft.zoom=ThemeStore.clamp(zoom,100,300);geometry();position(fx-u*image.width(),fy-v*image.height());invalidate();updateCropZoom();
+            fx=bound(fx,frame.left,frame.right);fy=bound(fy,frame.top,frame.bottom);
+            transform(zoom,fx,fy,fx,fy);savePosition();
         }
         @Override protected void onDraw(Canvas c){
             super.onDraw(c);c.drawColor(Color.BLACK);geometry();if(image.isEmpty())return;
@@ -221,18 +252,31 @@ public final class ThemeActivity extends Activity {
             paint.setStyle(Paint.Style.STROKE);paint.setColor(Color.WHITE);paint.setStrokeWidth(dp(1.5f));c.drawRect(frame,paint);paint.setStyle(Paint.Style.FILL);
         }
         @Override public boolean onTouchEvent(MotionEvent e){
-            if(photo==null)return false;pinch.onTouchEvent(e);
-            switch(e.getActionMasked()){
-                case MotionEvent.ACTION_DOWN:lastX=e.getX();lastY=e.getY();skipMove=false;break;
+            if(photo==null)return false;
+            int action=e.getActionMasked();
+            if(action==MotionEvent.ACTION_DOWN){getParent().requestDisallowInterceptTouchEvent(true);lastX=e.getX();lastY=e.getY();skipMove=false;scaling=false;}
+            pinch.onTouchEvent(e);
+            switch(action){
                 case MotionEvent.ACTION_POINTER_DOWN:skipMove=true;break;
-                case MotionEvent.ACTION_POINTER_UP:skipMove=true;break;
+                case MotionEvent.ACTION_POINTER_UP:{
+                    int other=e.getActionIndex()==0?1:0;
+                    if(other<e.getPointerCount()){lastX=e.getX(other);lastY=e.getY(other);}
+                    skipMove=true;break;
+                }
                 case MotionEvent.ACTION_MOVE:
-                    if(e.getPointerCount()==1&&!pinch.isInProgress()){float x=e.getX(),y=e.getY();if(!skipMove){geometry();position(image.left+x-lastX,image.top+y-lastY);invalidate();}lastX=x;lastY=y;skipMove=false;}else skipMove=true;
+                    if(e.getPointerCount()==1&&!scaling&&!pinch.isInProgress()){
+                        float x=e.getX(),y=e.getY();
+                        if(!skipMove){geometry();if(!image.isEmpty()){position(image.left+x-lastX,image.top+y-lastY);postInvalidateOnAnimation();}}
+                        lastX=x;lastY=y;skipMove=false;
+                    }else skipMove=true;
                     break;
-                case MotionEvent.ACTION_UP:performClick();break;
+                case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:
+                    savePosition();updateCropZoom();getParent().requestDisallowInterceptTouchEvent(false);
+                    if(action==MotionEvent.ACTION_UP)performClick();break;
                 default:break;
             }return true;
         }
+        @Override protected void onDetachedFromWindow(){removeCallbacks(syncControls);super.onDetachedFromWindow();}
         @Override public boolean performClick(){super.performClick();return true;}
     }
     final class Preview extends View{

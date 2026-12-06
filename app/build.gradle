@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'tw.rainbow.zhuyin'
     compileSdk 35
-    defaultConfig { applicationId 'tw.rainbow.zhuyin'; minSdk 26; targetSdk 35; versionCode 33; versionName '1.0-TEST33' }
+    defaultConfig { applicationId 'tw.rainbow.zhuyin'; minSdk 26; targetSdk 35; versionCode 34; versionName '1.0-TEST34' }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
