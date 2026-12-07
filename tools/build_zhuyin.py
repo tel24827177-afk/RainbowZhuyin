@@ -15,6 +15,7 @@ for line in (data/"phrase.occ").read_text(encoding="utf-8").splitlines():
         try: freq[f[0]]=int(f[1])
         except ValueError: pass
 index=defaultdict(dict)
+next_words=defaultdict(dict)
 def put(key, word, rank):
     old=index[key].get(word)
     if old is None or rank>old: index[key][word]=rank
@@ -23,6 +24,11 @@ def add(word, syllables, order):
     if not han.fullmatch(word) or not 1<=len(word)<=4 or len(word)!=len(syllables): return
     if not all(valid.fullmatch(s) for s in syllables): return
     rank=(freq.get(word,0),-order)
+    if len(word)>1:
+        for i in range(1,len(word)):
+            prefix,suffix=word[:i],word[i:]
+            previous=next_words[prefix].get(suffix)
+            if previous is None or rank>previous: next_words[prefix][suffix]=rank
     # Exact and optionally omitted tones. No unverified reading is generated.
     keys={""}
     for syllable in syllables:
@@ -45,5 +51,21 @@ with (dest/"zhuyin.tsv").open("w",encoding="utf-8",newline="\n") as out:
     for key,words in sorted(index.items()):
         top=sorted(words,key=lambda w:words[w],reverse=True)[:80]
         out.write(key+"\t"+"\t".join(top)+"\n")
+# The prediction index is generated once at build time, not from private user text.
+# Include frequency-only common phrases that have no matching reading entry.
+for word,count in freq.items():
+    if 2<=len(word)<=4 and han.fullmatch(word):
+        rank=(count,-200000)
+        for i in range(1,len(word)):
+            prefix,suffix=word[:i],word[i:]
+            previous=next_words[prefix].get(suffix)
+            if previous is None or rank>previous: next_words[prefix][suffix]=rank
+assert len(next_words)>1000
+assert "好" in next_words["你"]
+with (dest/"zhuyin_next.tsv").open("w",encoding="utf-8",newline="\n") as out:
+    for prefix,words in sorted(next_words.items()):
+        top=sorted(words,key=lambda w:(words[w],w),reverse=True)[:16]
+        out.write(prefix+"\t"+"\t".join(top)+"\n")
+print("Chinese prediction index:",len(next_words),"prefixes")
 shutil.copyfile(src/"LICENSE.txt",dest/"McBopomofo-LICENSE.txt")
 print("Zhuyin index:",len(index),"readings")

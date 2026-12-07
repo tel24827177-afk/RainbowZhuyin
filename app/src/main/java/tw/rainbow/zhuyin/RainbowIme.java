@@ -22,6 +22,7 @@ public class RainbowIme extends InputMethodService {
     ResizeOverlay resizeOverlay; boolean resizing=false; String resizeProfile;
     int draftHeight,draftWidth,draftX,draftY;
     StringBuilder composing=new StringBuilder();
+    String predictionContext=""; boolean showingPrediction=false; int predictionExpected=-1;
     HandwritingPanel handwriting; QwenVoice qwenVoice; SpeechRecognizer speech; VoicePanel voicePanel; int speechGeneration=0; int session=0; int selectionStart=-1,selectionEnd=-1; SharedPreferences pref; final Map<String,String> dict=new HashMap<>(); volatile ZhuyinLexicon lexicon;
     @Override public void onCreate(){super.onCreate();pref=getSharedPreferences("style",0);language=Math.max(0,Math.min(InternationalLayouts.NAMES.length-1,pref.getInt("language",0)));lastLetters=language==0?Mode.ZH:language==1?Mode.EN:Mode.INTL;
         String[] data={"ㄋㄧˇ=你妳擬","ㄋㄧ=你妳","ㄏㄠˇ=好","ㄏㄠ=好號","ㄨㄛˇ=我","ㄨㄛ=我","ㄕˋ=是事市式試","ㄕ=是十時","ㄉㄜ˙=的得地","ㄉㄜ=的得地","ㄗㄞˋ=在再","ㄗㄞ=在再","ㄐㄧㄢˋ=見件建","ㄒㄧㄝˋ=謝卸","ㄒㄧㄝ=些謝","ㄇㄚ˙=嗎嘛","ㄇㄚ=嗎媽","ㄏㄣˇ=很","ㄏㄣ=很","ㄉㄨㄛ=多","ㄅㄨˋ=不步部","ㄅㄨ=不布","ㄧ=一衣依","ㄦˋ=二","ㄙㄢ=三","ㄓㄨㄥ=中鐘","ㄨㄣˊ=文聞","ㄊㄞˊ=台臺","ㄨㄢ=灣彎","ㄇㄠ=貓","ㄍㄨㄥ=工公功","ㄙ=司思","ㄏㄨㄟˋ=會匯","ㄊㄧㄢ=天","ㄐㄧㄣ=今金","ㄑㄧㄥˇ=請","ㄒㄧㄤˇ=想響","ㄔㄧ=吃","ㄈㄢˋ=飯犯","ㄎㄜˇ=可","ㄧˇ=以已","ㄌㄜ˙=了","ㄌㄜ=了樂","ㄧㄡˇ=有友","ㄇㄟˊ=沒梅","ㄕㄨㄟˇ=水","ㄒㄧㄣ=心新","ㄖㄣˊ=人仁","ㄏㄨㄚˋ=話畫","ㄉㄚˋ=大","ㄒㄧㄠˇ=小","ㄉㄧㄢˋ=電店","ㄏㄠˋ=號","ㄎㄨㄞˋ=快塊","ㄌㄞˊ=來","ㄑㄩˋ=去","ㄗㄡˇ=走","ㄋㄧㄠˇ=鳥","ㄨㄣˋ=問"}; for(String s:data){String[] t=s.split("=");dict.put(t[0],t[1]);} new Thread(()->{try{lexicon=ZhuyinLexicon.load(this);new Handler(Looper.getMainLooper()).post(()->{if(isInputViewShown())refreshCandidates();});}catch(java.io.IOException e){android.util.Log.e("RainbowZhuyin","Offline lexicon unavailable",e);}},"zhuyin-dictionary").start();}
@@ -30,11 +31,11 @@ public class RainbowIme extends InputMethodService {
     int sizePref(String key,int fallback){return pref.getInt(key+(inner()?"Inner":"Outer"),fallback);}
     @Override public View onCreateInputView(){build();return keyboardHost;}
     @Override public boolean onEvaluateFullscreenMode(){return false;}
-    @Override public void onStartInput(EditorInfo e,boolean restarting){super.onStartInput(e,restarting);selectionStart=e.initialSelStart;selectionEnd=e.initialSelEnd;session++;stopSpeech();resetGif();closeHandwriting();closeTranslation();composing.setLength(0);int c=e.inputType&InputType.TYPE_MASK_CLASS;int v=e.inputType&InputType.TYPE_MASK_VARIATION;sensitive=(c==InputType.TYPE_CLASS_TEXT&&(v==InputType.TYPE_TEXT_VARIATION_PASSWORD||v==InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD||v==InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD))||(c==InputType.TYPE_CLASS_NUMBER&&v==InputType.TYPE_NUMBER_VARIATION_PASSWORD);mode=c==InputType.TYPE_CLASS_NUMBER||c==InputType.TYPE_CLASS_PHONE?Mode.NUM:sensitive?Mode.EN:lastLetters;auxiliaryReturn=lastLetters;}
-    @Override public void onUpdateSelection(int oldStart,int oldEnd,int newStart,int newEnd,int candidatesStart,int candidatesEnd){super.onUpdateSelection(oldStart,oldEnd,newStart,newEnd,candidatesStart,candidatesEnd);selectionStart=newStart;selectionEnd=newEnd;}
+    @Override public void onStartInput(EditorInfo e,boolean restarting){super.onStartInput(e,restarting);selectionStart=e.initialSelStart;selectionEnd=e.initialSelEnd;resetPrediction();session++;stopSpeech();resetGif();closeHandwriting();closeTranslation();composing.setLength(0);int c=e.inputType&InputType.TYPE_MASK_CLASS;int v=e.inputType&InputType.TYPE_MASK_VARIATION;sensitive=(c==InputType.TYPE_CLASS_TEXT&&(v==InputType.TYPE_TEXT_VARIATION_PASSWORD||v==InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD||v==InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD))||(c==InputType.TYPE_CLASS_NUMBER&&v==InputType.TYPE_NUMBER_VARIATION_PASSWORD);mode=c==InputType.TYPE_CLASS_NUMBER||c==InputType.TYPE_CLASS_PHONE?Mode.NUM:sensitive?Mode.EN:lastLetters;auxiliaryReturn=lastLetters;}
+    @Override public void onUpdateSelection(int oldStart,int oldEnd,int newStart,int newEnd,int candidatesStart,int candidatesEnd){super.onUpdateSelection(oldStart,oldEnd,newStart,newEnd,candidatesStart,candidatesEnd);selectionStart=newStart;selectionEnd=newEnd;if(!predictionContext.isEmpty()&&(newStart!=newEnd||(predictionExpected>=0&&newStart!=predictionExpected&&(newStart!=oldStart||newEnd!=oldEnd)))){resetPrediction();}}
     @Override public void onStartInputView(EditorInfo e,boolean r){super.onStartInputView(e,r);build();setInputView(keyboardHost);}
-    @Override public void onFinishInputView(boolean f){cancelResize();stopSpeech();resetGif();closeHandwriting();closeTranslation();session++;super.onFinishInputView(f);}
-    @Override public void onFinishInput(){cancelResize();stopSpeech();resetGif();closeHandwriting();closeTranslation();session++;composing.setLength(0);super.onFinishInput();}
+    @Override public void onFinishInputView(boolean f){resetPrediction();cancelResize();stopSpeech();resetGif();closeHandwriting();closeTranslation();session++;super.onFinishInputView(f);}
+    @Override public void onFinishInput(){resetPrediction();cancelResize();stopSpeech();resetGif();closeHandwriting();closeTranslation();session++;composing.setLength(0);super.onFinishInput();}
     @Override public void onDestroy(){cancelResize();stopSpeech();resetGif();closeHandwriting();closeTranslation();super.onDestroy();}
     int dp(float a){return Math.round(a*getResources().getDisplayMetrics().density);}
     LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setOrientation(0);l.setGravity(Gravity.CENTER);return l;}
@@ -42,7 +43,7 @@ public class RainbowIme extends InputMethodService {
     void resetGif(){closeGifPanel();gifSearching=false;gifQuery.setLength(0);}
     void closeHandwriting(){if(handwriting!=null){handwriting.dispose();handwriting=null;}}
     void closeTranslation(){if(translation!=null){translation.dispose();translation=null;}}
-    void build(){cancelResize();closeGifPanel();closeHandwriting();keyRows.clear();loadAppearance();root=new LinearLayout(this){final Paint p=new Paint(3);final Paint bgPaint=new Paint(3);@Override protected void onDraw(Canvas c){super.onDraw(c);if(appearance!=null)ThemeStore.background(c,bgPaint,getWidth(),getHeight(),appearance,themePhoto);}@Override protected void dispatchDraw(Canvas c){super.dispatchDraw(c);if(pref.getBoolean("outer",true)){float w=dp(pref.getInt("width",2));p.setShader(new SweepGradient(getWidth()/2f,getHeight()/2f,new int[]{hue(0),hue(60),hue(120),hue(180),hue(240),hue(300),hue(0)},null));p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(w);c.drawRoundRect(w/2,w/2,getWidth()-w/2,getHeight()-w/2,dp(8),dp(8),p);p.setShader(null);}if(rainbowBorderEnabled()&&pref.getInt("speed",4)>0)postInvalidateDelayed(45);}};root.setOrientation(1);root.setBackgroundColor(backgroundColor());root.setWillNotDraw(false);root.setPadding(dp(3),dp(3),dp(3),dp(sizePref("bottomSpace",3)));
+    void build(){resetPrediction();cancelResize();closeGifPanel();closeHandwriting();keyRows.clear();loadAppearance();root=new LinearLayout(this){final Paint p=new Paint(3);final Paint bgPaint=new Paint(3);@Override protected void onDraw(Canvas c){super.onDraw(c);if(appearance!=null)ThemeStore.background(c,bgPaint,getWidth(),getHeight(),appearance,themePhoto);}@Override protected void dispatchDraw(Canvas c){super.dispatchDraw(c);if(pref.getBoolean("outer",true)){float w=dp(pref.getInt("width",2));p.setShader(new SweepGradient(getWidth()/2f,getHeight()/2f,new int[]{hue(0),hue(60),hue(120),hue(180),hue(240),hue(300),hue(0)},null));p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(w);c.drawRoundRect(w/2,w/2,getWidth()-w/2,getHeight()-w/2,dp(8),dp(8),p);p.setShader(null);}if(rainbowBorderEnabled()&&pref.getInt("speed",4)>0)postInvalidateDelayed(45);}};root.setOrientation(1);root.setBackgroundColor(backgroundColor());root.setWillNotDraw(false);root.setPadding(dp(3),dp(3),dp(3),dp(sizePref("bottomSpace",3)));
         if(translation!=null&&!sensitive){if(translation.getParent() instanceof ViewGroup)((ViewGroup)translation.getParent()).removeView(translation);root.addView(translation,new LinearLayout.LayoutParams(-1,-2));}
         toolbarSlot=new FrameLayout(this);root.addView(toolbarSlot,new LinearLayout.LayoutParams(-1,dp(36)));
         tools=row();toolbarSlot.addView(tools,new FrameLayout.LayoutParams(-1,-1));
@@ -243,10 +244,10 @@ public class RainbowIme extends InputMethodService {
     void switchMode(Mode m){if(sensitive&&(m==Mode.HAND||m==Mode.GIF))return;if(gifSearching&&(m==Mode.LANG||m==Mode.INTL||m==Mode.MORE||m==Mode.EMOJI||m==Mode.GIF))return;if(mode==Mode.ZH||mode==Mode.EN||mode==Mode.HAND||mode==Mode.INTL)auxiliaryReturn=mode;session++;stopSpeech();clearComposition();mode=m;if(!gifSearching&&(m==Mode.ZH||m==Mode.EN||m==Mode.INTL)){lastLetters=m;if(m==Mode.ZH)language=0;else if(m==Mode.EN)language=1;pref.edit().putInt("language",language).apply();}build();setInputView(keyboardHost);}
     void selectLanguage(int i){language=i;caps=false;switchMode(i==0?Mode.ZH:i==1?Mode.EN:Mode.INTL);}
     void toggleTranslation(){if(sensitive){Toast.makeText(this,"密碼欄不啟用翻譯",0).show();return;}session++;stopSpeech();clearComposition();if(translation==null)translation=new TranslationPanel(this);else closeTranslation();build();setInputView(keyboardHost);}
-    void writeText(String s){if(gifSearching){if(gifQuery.codePointCount(0,gifQuery.length())+s.codePointCount(0,s.length())<=50)gifQuery.append(s);updateGifQuery();return;}if(translation!=null&&!translation.editingMessage()){translation.append(s);return;}InputConnection ic=getCurrentInputConnection();if(ic!=null)ic.commitText(s,1);}
-    void clearComposition(){composing.setLength(0);InputConnection ic=getCurrentInputConnection();if(ic!=null)ic.finishComposingText();}
-    void key(String k){if(k.equals("⌫")){deleteCurrent();return;}InputConnection ic=getCurrentInputConnection();if(ic==null)return;switch(k){case "←":case "→":case "↑":case "↓":case "行首":case "行尾":if(mode!=Mode.MORE){writeText(k);return;}if(translation==null||translation.editingMessage()){int code=k.equals("←")?KeyEvent.KEYCODE_DPAD_LEFT:k.equals("→")?KeyEvent.KEYCODE_DPAD_RIGHT:k.equals("↑")?KeyEvent.KEYCODE_DPAD_UP:k.equals("↓")?KeyEvent.KEYCODE_DPAD_DOWN:k.equals("行首")?KeyEvent.KEYCODE_MOVE_HOME:KeyEvent.KEYCODE_MOVE_END;ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,code));ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,code));}return;case "全選":if(!sensitive&&(translation==null||translation.editingMessage()))ic.performContextMenuAction(android.R.id.selectAll);return;case "變音":switchMode(Mode.ACCENT);return;case "字母":switchMode(Mode.INTL);return;case "123":switchMode(Mode.NUM);return;case "符":switchMode(Mode.SYMBOL);return;case "返回":switchMode(auxiliaryReturn);return;case "中/英":case "注音":case "英文":case "手寫":switchMode(mode==Mode.ZH?Mode.EN:mode==Mode.EN&&!sensitive?Mode.HAND:Mode.ZH);return;case "abc":switchMode(Mode.EN);return;case "⇧":caps=!caps;build();setInputView(keyboardHost);return;case "↵":if(composing.length()>0){commitBest();return;}if(gifSearching){submitGifSearch();return;}if(translation!=null&&!translation.editingMessage()){translation.translate();return;}if(!sendDefaultEditorAction(true))ic.commitText("\n",1);return;case "空白":case " ":if(composing.length()>0){commitBest();}else writeText(" ");return;default:if(mode==Mode.ZH&&k.length()==1&&"ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙㄧㄨㄩㄚㄛㄜㄝㄞㄟㄠㄡㄢㄣㄤㄥㄦˊˇˋ˙".contains(k)){if(composing.length()<20)composing.append(k);refreshCandidates();}else{if(composing.length()>0){if(!commitBest())return;}writeText(k);}}}
-    void deleteCurrent(){if(composing.length()>0){composing.deleteCharAt(composing.length()-1);refreshCandidates();return;}if(gifSearching){if(gifQuery.length()>0){int end=gifQuery.length();gifQuery.delete(gifQuery.offsetByCodePoints(end,-1),end);updateGifQuery();}return;}if(translation!=null&&!translation.editingMessage()){translation.backspace();return;}InputConnection ic=getCurrentInputConnection();if(ic==null)return;
+    void writeText(String s){resetPrediction();if(gifSearching){if(gifQuery.codePointCount(0,gifQuery.length())+s.codePointCount(0,s.length())<=50)gifQuery.append(s);updateGifQuery();return;}if(translation!=null&&!translation.editingMessage()){translation.append(s);return;}InputConnection ic=getCurrentInputConnection();if(ic!=null)ic.commitText(s,1);}
+    void clearComposition(){resetPrediction();composing.setLength(0);InputConnection ic=getCurrentInputConnection();if(ic!=null)ic.finishComposingText();}
+    void key(String k){if(k.equals("⌫")){deleteCurrent();return;}InputConnection ic=getCurrentInputConnection();if(ic==null)return;switch(k){case "←":case "→":case "↑":case "↓":case "行首":case "行尾":if(mode!=Mode.MORE){writeText(k);return;}if(translation==null||translation.editingMessage()){int code=k.equals("←")?KeyEvent.KEYCODE_DPAD_LEFT:k.equals("→")?KeyEvent.KEYCODE_DPAD_RIGHT:k.equals("↑")?KeyEvent.KEYCODE_DPAD_UP:k.equals("↓")?KeyEvent.KEYCODE_DPAD_DOWN:k.equals("行首")?KeyEvent.KEYCODE_MOVE_HOME:KeyEvent.KEYCODE_MOVE_END;ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,code));ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,code));}return;case "全選":if(!sensitive&&(translation==null||translation.editingMessage()))ic.performContextMenuAction(android.R.id.selectAll);return;case "變音":switchMode(Mode.ACCENT);return;case "字母":switchMode(Mode.INTL);return;case "123":switchMode(Mode.NUM);return;case "符":switchMode(Mode.SYMBOL);return;case "返回":switchMode(auxiliaryReturn);return;case "中/英":case "注音":case "英文":case "手寫":switchMode(mode==Mode.ZH?Mode.EN:mode==Mode.EN&&!sensitive?Mode.HAND:Mode.ZH);return;case "abc":switchMode(Mode.EN);return;case "⇧":caps=!caps;build();setInputView(keyboardHost);return;case "↵":if(composing.length()>0){commitBest();return;}resetPrediction();if(gifSearching){submitGifSearch();return;}if(translation!=null&&!translation.editingMessage()){translation.translate();return;}if(!sendDefaultEditorAction(true))ic.commitText("\n",1);return;case "空白":case " ":if(composing.length()>0){commitBest();}else writeText(" ");return;default:if(mode==Mode.ZH&&k.length()==1&&"ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙㄧㄨㄩㄚㄛㄜㄝㄞㄟㄠㄡㄢㄣㄤㄥㄦˊˇˋ˙".contains(k)){if(composing.length()<20)composing.append(k);refreshCandidates();}else{if(composing.length()>0){if(!commitBest())return;}writeText(k);}}}
+    void deleteCurrent(){resetPrediction();if(composing.length()>0){composing.deleteCharAt(composing.length()-1);refreshCandidates();return;}if(gifSearching){if(gifQuery.length()>0){int end=gifQuery.length();gifQuery.delete(gifQuery.offsetByCodePoints(end,-1),end);updateGifQuery();}return;}if(translation!=null&&!translation.editingMessage()){translation.backspace();return;}InputConnection ic=getCurrentInputConnection();if(ic==null)return;
         // Office editors may accept an InputConnection deletion request without applying it.
         // Choose only one deletion path per press to avoid deleting two characters.
         EditorInfo editor=getCurrentInputEditorInfo();
@@ -268,20 +269,56 @@ public class RainbowIme extends InputMethodService {
     void updateGifQuery(){if(gifQueryLabel!=null)gifQueryLabel.setText("GIF："+(gifQuery.length()==0?"輸入搜尋文字":gifQuery.toString()));}
     void submitGifSearch(){if(!gifSearching)return;if(composing.length()>0&&!commitBest())return;gifSearching=false;switchMode(Mode.GIF);}
     void exitGif(){gifSearching=false;gifQuery.setLength(0);switchMode(gifReturn);}
+    void resetPrediction(){
+        predictionContext="";predictionExpected=-1;
+        if(showingPrediction){showingPrediction=false;if(candidates!=null){candidates.removeAllViews();candidateVisibility(false);}}
+    }
+    boolean predictionAllowed(){
+        EditorInfo e=getCurrentInputEditorInfo();
+        return !sensitive&&!gifSearching&&translation==null&&(mode==Mode.ZH||mode==Mode.HAND)&&pref.getBoolean("chinesePrediction",true)
+                &&e!=null&&(e.inputType&InputType.TYPE_MASK_CLASS)==InputType.TYPE_CLASS_TEXT
+                &&(e.imeOptions&EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)==0
+                &&(e.inputType&InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)==0;
+    }
+    String hanTail(String text){
+        int start=text.length(),count=0;
+        while(start>0&&count<3){int cp=text.codePointBefore(start);if(Character.UnicodeScript.of(cp)!=Character.UnicodeScript.HAN)break;start-=Character.charCount(cp);count++;}
+        return text.substring(start);
+    }
+    void commitChineseCandidate(String word){
+        if(!predictionAllowed()){commit(word);return;}
+        InputConnection ic=getCurrentInputConnection();if(ic==null)return;
+        String next=hanTail(predictionContext+word);
+        int start=selectionStart>=0&&selectionEnd>=0?Math.min(selectionStart,selectionEnd):-1;
+        if(predictionExpected>=0&&selectionStart==selectionEnd&&predictionExpected>=selectionStart)start=predictionExpected;
+        if(!ic.commitText(word,1)){resetPrediction();return;}
+        composing.setLength(0);predictionContext=next;predictionExpected=start<0?-1:start+word.length();
+        showPredictions();
+    }
+    void showPredictions(){
+        if(candidates==null)return;
+        candidates.removeAllViews();showingPrediction=false;
+        ZhuyinLexicon l=lexicon;
+        List<String> words=predictionAllowed()&&l!=null&&!predictionContext.isEmpty()?l.predict(predictionContext):Collections.emptyList();
+        if(words.isEmpty()){candidateVisibility(false);return;}
+        TextView back=new TextView(this);back.setText("☰");back.setTextColor(panelTextColor());back.setTextSize(20);back.setGravity(Gravity.CENTER);back.setContentDescription("返回功能工具列");back.setPadding(dp(10),0,dp(10),0);candidates.addView(back,new LinearLayout.LayoutParams(-2,-1));back.setSoundEffectsEnabled(false);back.setOnClickListener(v->{feedback(v);resetPrediction();});
+        for(String word:words)candidate(word);
+        showingPrediction=true;candidateVisibility(true);
+    }
     void candidateVisibility(boolean showing){
         if(tools!=null)tools.setVisibility(showing?View.GONE:View.VISIBLE);
         if(candidateScroll!=null){candidateScroll.setVisibility(showing?View.VISIBLE:View.GONE);if(showing)candidateScroll.scrollTo(0,0);}
     }
-    void clearHandCandidates(){if(mode==Mode.HAND&&candidates!=null){candidates.removeAllViews();candidateVisibility(false);}}
+    void clearHandCandidates(){if(mode==Mode.HAND&&candidates!=null){showingPrediction=false;candidates.removeAllViews();candidateVisibility(false);}}
     void showHandCandidates(List<String> words,java.util.function.Consumer<String> selected){
-        if(mode!=Mode.HAND||candidates==null)return;candidates.removeAllViews();
+        if(mode!=Mode.HAND||candidates==null)return;showingPrediction=false;candidates.removeAllViews();
         for(String word:words){TextView t=new TextView(this);t.setText(word);t.setTextColor(panelTextColor());t.setTextSize(21);t.setGravity(Gravity.CENTER);t.setPadding(dp(12),0,dp(12),0);candidates.addView(t,new LinearLayout.LayoutParams(-2,-1));t.setSoundEffectsEnabled(false);t.setOnClickListener(v->{feedback(v);selected.accept(word);});}
         candidateVisibility(!words.isEmpty());
     }
-    void refreshCandidates(){if(candidates==null||mode==Mode.HAND)return;candidates.removeAllViews();String z=composing.toString();candidateVisibility(!z.isEmpty()&&mode==Mode.ZH);if(z.isEmpty()||mode!=Mode.ZH)return;for(String word:zhuyinCandidates(z))candidate(word);candidate(z);}
+    void refreshCandidates(){if(candidates==null||mode==Mode.HAND)return;showingPrediction=false;candidates.removeAllViews();String z=composing.toString();candidateVisibility(!z.isEmpty()&&mode==Mode.ZH);if(z.isEmpty()||mode!=Mode.ZH)return;for(String word:zhuyinCandidates(z))candidate(word);candidate(z);}
     List<String> zhuyinCandidates(String z){ZhuyinLexicon l=lexicon;if(l!=null)return l.lookup(z);String s=dict.get(z);if(s==null)s=dict.get(z.replaceAll("[ˊˇˋ˙]",""));ArrayList<String> out=new ArrayList<>();if(s!=null)s.codePoints().forEach(cp->out.add(new String(Character.toChars(cp))));return out;}
-    boolean commitBest(){List<String> options=zhuyinCandidates(composing.toString());if(options.isEmpty())return false;commit(options.get(0));return true;}
-    void candidate(String s){TextView t=new TextView(this);t.setText(s);t.setTextSize(20);t.setGravity(Gravity.CENTER);t.setTextColor(panelTextColor());t.setPadding(dp(12),0,dp(12),0);candidates.addView(t,new LinearLayout.LayoutParams(-2,-1));t.setSoundEffectsEnabled(false);t.setOnClickListener(v->{feedback(v);commit(s);});}
+    boolean commitBest(){List<String> options=zhuyinCandidates(composing.toString());if(options.isEmpty())return false;commitChineseCandidate(options.get(0));return true;}
+    void candidate(String s){TextView t=new TextView(this);t.setText(s);t.setTextSize(20);t.setGravity(Gravity.CENTER);t.setTextColor(panelTextColor());t.setPadding(dp(12),0,dp(12),0);candidates.addView(t,new LinearLayout.LayoutParams(-2,-1));t.setSoundEffectsEnabled(false);t.setOnClickListener(v->{feedback(v);commitChineseCandidate(s);});}
     void qwen(){
         if(!canVoice())return;
         EditorInfo editorInfo=getCurrentInputEditorInfo();
