@@ -86,7 +86,10 @@ final class QwenVoice {
     private static final Object cacheLock=new Object();
     private static final android.os.Handler cacheHandler=new android.os.Handler(android.os.Looper.getMainLooper());
     private static OfflineRecognizer cachedRecognizer;
-    private static final Runnable expireCache=()->{synchronized(cacheLock){if(!running.get())clearCacheLocked();}};
+    private static volatile boolean releaseRequested;
+    private static final Runnable expireCache=()->{if(running.get())return;synchronized(cacheLock){if(!running.get())clearCacheLocked();}};
+    // Do not release a recognizer while native decoding is in progress.
+    static void requestIdleRelease(){releaseRequested=true;cacheHandler.removeCallbacks(expireCache);cacheHandler.post(expireCache);}
     private static void clearCacheLocked(){
         cacheHandler.removeCallbacks(expireCache);
         if(cachedRecognizer!=null){try{cachedRecognizer.release();}finally{cachedRecognizer=null;}}
@@ -106,7 +109,7 @@ final class QwenVoice {
         synchronized(cacheLock){
             if(r==null)return;
             if(r==cachedRecognizer){
-                if(reusable){cacheHandler.removeCallbacks(expireCache);cacheHandler.postDelayed(expireCache,45000);}
+                if(reusable&&!releaseRequested){cacheHandler.removeCallbacks(expireCache);cacheHandler.postDelayed(expireCache,45000);}
                 else clearCacheLocked();
             }else r.release();
         }
@@ -129,6 +132,7 @@ final class QwenVoice {
         final int silence=Math.max(1,Math.min(10,silenceSeconds));
         final int duration=maxSeconds==120?120:maxSeconds==60?60:30;
         if(!running.compareAndSet(false,true)){done.finish("","上一段 AI 語音仍在處理");return;}
+        releaseRequested=false;
         new Thread(()->{
             AudioRecord mic=null;float[] data=null;int count=0;String result="",error=null;
             OfflineRecognizer recognizer=null;boolean healthy=false;
@@ -230,7 +234,8 @@ final class QwenVoice {
                 try{finishRecognizer(recognizer,healthy&&reuse&&!cancel);}catch(RuntimeException|LinkageError ignored){}
                 running.set(false);
                 // If a recording ended before acquiring a recognizer, expire any previous cache too.
-                if(recognizer==null){synchronized(cacheLock){cacheHandler.removeCallbacks(expireCache);cacheHandler.postDelayed(expireCache,45000);}}
+                if(releaseRequested){cacheHandler.removeCallbacks(expireCache);cacheHandler.post(expireCache);}
+                else if(recognizer==null){synchronized(cacheLock){if(!running.get()){cacheHandler.removeCallbacks(expireCache);cacheHandler.postDelayed(expireCache,45000);}}}
                 if(!cancel)done.finish(result,error);
             }
         },"sensevoice-offline-voice").start();

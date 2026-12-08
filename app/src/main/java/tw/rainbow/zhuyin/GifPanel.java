@@ -150,12 +150,22 @@ final class GifPanel extends LinearLayout {
         Tile tile=new Tile(item,image);previews.add(tile);
         image.setOnClickListener(v->send(item));image.setOnLongClickListener(v->{favorite(item);return true;});
     }
-    void scheduleVisible(){if(disposed)return;main.removeCallbacks(visibleTask);main.postDelayed(visibleTask,100);}
+    void updatePowerVisibility(){
+        if(disposed)return;
+        if(!ime.powerVisualsAllowed(this)){main.removeCallbacks(visibleTask);stopAnimations();}
+        else scheduleVisible();
+    }
+    @Override protected void onWindowVisibilityChanged(int visibility){super.onWindowVisibilityChanged(visibility);if(ime!=null&&ime.smartPower())updatePowerVisibility();}
+    @Override protected void onVisibilityChanged(View changedView,int visibility){super.onVisibilityChanged(changedView,visibility);if(ime!=null&&ime.smartPower())updatePowerVisibility();}
+    @Override protected void onAttachedToWindow(){super.onAttachedToWindow();if(ime!=null&&ime.smartPower())updatePowerVisibility();}
+    @Override protected void onDetachedFromWindow(){if(ime!=null&&ime.smartPower()){main.removeCallbacks(visibleTask);stopAnimations();}super.onDetachedFromWindow();}
+    void scheduleVisible(){if(disposed)return;main.removeCallbacks(visibleTask);if(!ime.powerVisualsAllowed(this)){stopAnimations();return;}main.postDelayed(visibleTask,100);}
     void loadVisible(){
         if(disposed||scroll.getHeight()==0)return;
+        if(!ime.powerVisualsAllowed(this)){stopAnimations();return;}
         int top=scroll.getScrollY(),bottom=top+scroll.getHeight();
         for(Tile tile:previews){
-            View parent=(View)tile.image.getParent();int y=parent.getTop();boolean visible=y+parent.getHeight()>top-ime.dp(100)&&y<bottom+ime.dp(100);
+            View parent=(View)tile.image.getParent();int y=parent.getTop();int margin=ime.smartPower()?0:ime.dp(100);boolean visible=y+parent.getHeight()>top-margin&&y<bottom+margin;
             Drawable old=tile.image.getDrawable();
             if(!visible){
                 if(Build.VERSION.SDK_INT>=28&&old instanceof AnimatedImageDrawable){((AnimatedImageDrawable)old).stop();animations.remove(old);}
