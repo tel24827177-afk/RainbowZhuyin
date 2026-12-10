@@ -420,7 +420,7 @@ public class RainbowIme extends InputMethodService {
         if(mode==Mode.EN)return "en-US";
         return InternationalLayouts.TAGS[language];
     }
-    // TEST38: bounded, user-initiated Google speech session; only restart after
+    // TEST39: bounded, user-initiated Google speech session; only restart after
     // a terminal callback. Keep confirmed segments in memory until insertion.
     void voice(){
         if(!canVoice()||!screenInteractive||!imeWindowActive)return;
@@ -450,6 +450,8 @@ public class RainbowIme extends InputMethodService {
         final int silence=Math.max(2000,Math.min(15000,pref.getInt("voiceSilence",8000)));
         final int duration=Math.max(30,Math.min(120,pref.getInt("googleDuration",120)));
         final StringBuilder confirmed=new StringBuilder();
+        // TEST39: the latest partial is a replacement snapshot, not an additional segment.
+        String roundPartial="";
         final long deadline=SystemClock.elapsedRealtime()+duration*1000L;
         long idleUntil=SystemClock.elapsedRealtime()+silence;
         boolean inSpeech=false,awaiting=false,stopping=false,heard=false;
@@ -468,6 +470,9 @@ public class RainbowIme extends InputMethodService {
             p.status.setSingleLine(true);p.status.setEllipsize(android.text.TextUtils.TruncateAt.END);
             p.preview.setMinLines(2);p.preview.setMaxLines(2);p.preview.setEllipsize(android.text.TextUtils.TruncateAt.END);
             p.preview.setVisibility(View.INVISIBLE);
+            p.preview.setOnClickListener(v->{
+                if(active()&&!gif&&(!roundPartial.isEmpty()||confirmed.length()>0))finish("手動插入已辨識文字");
+            });
             googleHandler.postDelayed(limit,duration*1000L);
             startRound();
         }
@@ -487,7 +492,7 @@ public class RainbowIme extends InputMethodService {
             if(continuous&&attempts>0&&SystemClock.elapsedRealtime()>=idleUntil){finish("停頓時間已到");return;}
             releaseGoogleRecognizer();
             final int token=speechGeneration;
-            attempts++;inSpeech=false;awaiting=false;heard=false;
+            attempts++;inSpeech=false;awaiting=false;heard=false;roundPartial="";
             p.listening=true;p.waiting=false;
             p.status.setText(continuous?"Google 連續語音：請說話（再按停止）":"Google 語音：請說話（再按停止）");
             showPartial("");
@@ -505,7 +510,8 @@ public class RainbowIme extends InputMethodService {
                     public void onBufferReceived(byte[] b){}
                     public void onEndOfSpeech(){
                         if(!valid())return;
-                        if(heard&&!awaiting&&!stopping)idleUntil=SystemClock.elapsedRealtime()+silence;
+                        if(awaiting)return; // Do not repeatedly postpone the final-result timeout.
+                        if(heard&&!stopping)idleUntil=SystemClock.elapsedRealtime()+silence;
                         inSpeech=false;awaiting=true;googleHandler.removeCallbacks(idle);
                         p.status.setText("Google 語音：等待本段辨識…");
                         googleHandler.removeCallbacks(resultTimeout);googleHandler.postDelayed(resultTimeout,4000);
@@ -526,7 +532,8 @@ public class RainbowIme extends InputMethodService {
                         if(a!=null&&!a.isEmpty()&&!a.get(0).trim().isEmpty()){
                             heard=true;
                             if(!awaiting&&!stopping){inSpeech=true;googleHandler.removeCallbacks(idle);}
-                            showPartial(a.get(0));
+                            roundPartial=a.get(0).trim();
+                            showPartial(roundPartial);
                         }
                     }
                     public void onEvent(int i,Bundle b){}
@@ -559,9 +566,10 @@ public class RainbowIme extends InputMethodService {
             String result=text==null?"":text.trim();
             if(!result.isEmpty()){
                 String next=join(confirmed.toString(),result);confirmed.setLength(0);confirmed.append(next);
+                roundPartial=""; // Final result supersedes the partial for this round.
                 if(!awaiting&&!stopping)idleUntil=SystemClock.elapsedRealtime()+silence;
             }
-            inSpeech=false;awaiting=false;releaseGoogleRecognizer();showPartial("");
+            inSpeech=false;awaiting=false;releaseGoogleRecognizer();
             if(!continuous||stopping||!retry||result.isEmpty()||SystemClock.elapsedRealtime()>=idleUntil||SystemClock.elapsedRealtime()>=deadline){
                 finish(reason.isEmpty()?"語音完成":reason);return;
             }
@@ -582,21 +590,32 @@ public class RainbowIme extends InputMethodService {
         }
         void finish(String reason){
             if(!active()){if(googleSession==this)stopSpeech();return;}
-            String text=confirmed.toString();
+            boolean fallback=!gif&&!roundPartial.isEmpty();
+            String text=join(confirmed.toString(),fallback?roundPartial:"");
             releaseGoogle();p.listening=false;p.waiting=false;
+            p.preview.setOnClickListener(null);
             if(text.isEmpty()){p.error(reason+"｜請再按 Google");p.preview.setVisibility(View.INVISIBLE);return;}
             if(gif){finishGifVoice(text);return;}
             boolean stable=(initialStart<0||initialEnd<0||selectionStart<0||selectionEnd<0)|| (selectionStart==initialStart&&selectionEnd==initialEnd);
-            if((target!=null&&!message)||(stable&&getCurrentInputConnection()!=null)){
-                commit(text);stopSpeech();return;
+            if(((target!=null&&!message)||stable)&&insertText(text)){
+                stopSpeech();return;
             }
-            p.status.setText("Google 語音完成｜點文字插入");
+            p.status.setText(fallback?"Google 暫時結果｜點文字插入":"Google 語音完成｜點文字插入");
             p.partial(text);
             p.preview.setOnClickListener(v->{
                 if(voicePanel==p&&p.getParent()==root&&screenInteractive&&imeWindowActive&&!sensitive&&isInputViewShown()&&sameTarget()){
-                    commit(text);stopSpeech();
+                    if(insertText(text))stopSpeech();
+                    else p.status.setText("插入未成功｜請確認輸入欄，再點文字");
                 }
             });
+        }
+        boolean insertText(String text){
+            if(!sameTarget()||sensitive||!screenInteractive||!imeWindowActive||!isInputViewShown())return false;
+            if(target!=null&&!message){commit(text);return true;}
+            InputConnection ic=getCurrentInputConnection();
+            if(ic==null)return false;
+            try{if(!ic.commitText(text,1))return false;}catch(RuntimeException ex){return false;}
+            resetPrediction();composing.setLength(0);refreshCandidates();return true;
         }
     }
 }
