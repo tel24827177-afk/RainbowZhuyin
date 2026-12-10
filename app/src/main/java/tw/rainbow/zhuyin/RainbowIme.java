@@ -401,7 +401,7 @@ public class RainbowIme extends InputMethodService {
             }));
     }
     void releaseGoogle(){if(googleSession!=null){GoogleSession g=googleSession;googleSession=null;g.clearTimers();}releaseGoogleRecognizer();}
-    void releaseGoogleRecognizer(){speechGeneration++;if(speech!=null){SpeechRecognizer x=speech;speech=null;try{x.cancel();x.destroy();}catch(RuntimeException ignored){}}}
+    void releaseGoogleRecognizer(){speechGeneration++;if(speech!=null){SpeechRecognizer x=speech;speech=null;try{x.cancel();}catch(RuntimeException ignored){}try{x.destroy();}catch(RuntimeException ignored){}}}
     void stopSpeech(){if(qwenVoice!=null){qwenVoice.cancel();qwenVoice=null;}releaseGoogle();if(voicePanel!=null){if(voicePanel.getParent() instanceof ViewGroup)((ViewGroup)voicePanel.getParent()).removeView(voicePanel);voicePanel=null;}}
     boolean canVoice(){if(sensitive||!isInputViewShown()){return false;}if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){Toast.makeText(this,"請先在設定頁授予麥克風權限",0).show();return false;}return true;}
     VoicePanel panel(){if(voicePanel==null){stopSpeech();voicePanel=new VoicePanel();root.addView(voicePanel,0,new LinearLayout.LayoutParams(-1,-2));}return voicePanel;}
@@ -455,8 +455,8 @@ public class RainbowIme extends InputMethodService {
         int attempts=0;
         final Runnable restart=()->startRound();
         final Runnable idle=()->checkIdle();
-        final Runnable limit=()->{if(active())finish("已達語音時間上限");};
-        final Runnable resultTimeout=()->{if(active())finish("Google 回傳逾時");};
+        final Runnable limit=()->{if(googleSession==this){if(active())requestStop();else stopSpeech();}};
+        final Runnable resultTimeout=()->{if(googleSession==this){if(active())finish("Google 回傳逾時");else stopSpeech();}};
         GoogleSession(VoicePanel p,ComponentName service){this.p=p;this.service=service;}
         boolean sameTarget(){return session==editor&&translation==target&&gifSearching==gif&&(target==null||target.editingMessage()==message)&&locale.equals(googleVoiceLanguage());}
         boolean active(){return googleSession==this&&voicePanel==p&&p.getParent()==root&&!sensitive&&screenInteractive&&imeWindowActive&&isInputViewShown()&&sameTarget();}
