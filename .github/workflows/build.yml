@@ -1,4 +1,4 @@
-name: Build RainbowZhuyin TEST39
+name: Build RainbowZhuyin TEST40
 on:
   workflow_dispatch:
   push:
@@ -14,6 +14,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Test Google phrase accumulation
+        run: |
+          mkdir -p "$RUNNER_TEMP/phrase-test"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/phrase-test" app/src/main/java/tw/rainbow/zhuyin/GooglePhraseBuffer.java tools/GooglePhraseBufferTest.java
+          java -cp "$RUNNER_TEMP/phrase-test" tw.rainbow.zhuyin.GooglePhraseBufferTest
       - name: Install Android SDK 35 using runner SDK
         shell: bash
         run: |
@@ -53,11 +58,11 @@ jobs:
           printf '%s' "${RAINBOW_SIGNING#*:}" | base64 --decode > "$KEYFILE"
           unset RAINBOW_SIGNING
           SIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$SIGNER" sign --ks "$KEYFILE" --ks-type PKCS12 --ks-key-alias rainbow --ks-pass env:RAINBOW_PASS --key-pass env:RAINBOW_PASS --out RainbowZhuyin-V1.0-TEST39.apk app/build/outputs/apk/debug/app-debug.apk
-          "$SIGNER" verify --verbose --print-certs RainbowZhuyin-V1.0-TEST39.apk | tee "$RUNNER_TEMP/rainbow-cert.txt"
+          "$SIGNER" sign --ks "$KEYFILE" --ks-type PKCS12 --ks-key-alias rainbow --ks-pass env:RAINBOW_PASS --key-pass env:RAINBOW_PASS --out RainbowZhuyin-V1.0-TEST40.apk app/build/outputs/apk/debug/app-debug.apk
+          "$SIGNER" verify --verbose --print-certs RainbowZhuyin-V1.0-TEST40.apk | tee "$RUNNER_TEMP/rainbow-cert.txt"
           grep -Fi 'certificate SHA-256 digest: 797f01a4691a0c26ada63ee9bfd87217c3edbcda8c273562e2b683e1c51fda10' "$RUNNER_TEMP/rainbow-cert.txt"
           unset RAINBOW_PASS
       - uses: actions/upload-artifact@v4
         with:
-          name: RainbowZhuyin-V1.0-TEST39
-          path: RainbowZhuyin-V1.0-TEST39.apk
+          name: RainbowZhuyin-V1.0-TEST40
+          path: RainbowZhuyin-V1.0-TEST40.apk

@@ -420,7 +420,7 @@ public class RainbowIme extends InputMethodService {
         if(mode==Mode.EN)return "en-US";
         return InternationalLayouts.TAGS[language];
     }
-    // TEST39: bounded, user-initiated Google speech session; only restart after
+    // TEST40: bounded, user-initiated Google speech session; only restart after
     // a terminal callback. Keep confirmed segments in memory until insertion.
     void voice(){
         if(!canVoice()||!screenInteractive||!imeWindowActive)return;
@@ -450,7 +450,8 @@ public class RainbowIme extends InputMethodService {
         final int silence=Math.max(2000,Math.min(15000,pref.getInt("voiceSilence",8000)));
         final int duration=Math.max(30,Math.min(120,pref.getInt("googleDuration",120)));
         final StringBuilder confirmed=new StringBuilder();
-        // TEST39: the latest partial is a replacement snapshot, not an additional segment.
+        // TEST40: preserve distinct phrases across recognizer snapshot resets.
+        final GooglePhraseBuffer phraseBuffer=new GooglePhraseBuffer();
         String roundPartial="";
         final long deadline=SystemClock.elapsedRealtime()+duration*1000L;
         long idleUntil=SystemClock.elapsedRealtime()+silence;
@@ -492,7 +493,7 @@ public class RainbowIme extends InputMethodService {
             if(continuous&&attempts>0&&SystemClock.elapsedRealtime()>=idleUntil){finish("停頓時間已到");return;}
             releaseGoogleRecognizer();
             final int token=speechGeneration;
-            attempts++;inSpeech=false;awaiting=false;heard=false;roundPartial="";
+            attempts++;inSpeech=false;awaiting=false;heard=false;roundPartial="";phraseBuffer.reset();
             p.listening=true;p.waiting=false;
             p.status.setText(continuous?"Google 連續語音：請說話（再按停止）":"Google 語音：請說話（再按停止）");
             showPartial("");
@@ -505,12 +506,13 @@ public class RainbowIme extends InputMethodService {
                         return true;
                     }
                     public void onReadyForSpeech(Bundle b){if(valid()&&!stopping&&!awaiting)p.status.setText(continuous?"Google 連續語音：請說話（再按停止）":"Google 語音：請說話（再按停止）");}
-                    public void onBeginningOfSpeech(){if(valid()&&!stopping&&!awaiting){heard=true;inSpeech=true;googleHandler.removeCallbacks(idle);}}
+                    public void onBeginningOfSpeech(){if(valid()&&!stopping){if(continuous&&awaiting){phraseBuffer.markBoundary();awaiting=false;googleHandler.removeCallbacks(resultTimeout);}if(!awaiting){heard=true;inSpeech=true;googleHandler.removeCallbacks(idle);}}}
                     public void onRmsChanged(float f){}
                     public void onBufferReceived(byte[] b){}
                     public void onEndOfSpeech(){
                         if(!valid())return;
                         if(awaiting)return; // Do not repeatedly postpone the final-result timeout.
+                        if(continuous)phraseBuffer.markBoundary();
                         if(heard&&!stopping)idleUntil=SystemClock.elapsedRealtime()+silence;
                         inSpeech=false;awaiting=true;googleHandler.removeCallbacks(idle);
                         p.status.setText("Google 語音：等待本段辨識…");
@@ -532,7 +534,8 @@ public class RainbowIme extends InputMethodService {
                         if(a!=null&&!a.isEmpty()&&!a.get(0).trim().isEmpty()){
                             heard=true;
                             if(!awaiting&&!stopping){inSpeech=true;googleHandler.removeCallbacks(idle);}
-                            roundPartial=a.get(0).trim();
+                            String snapshot=a.get(0).trim();
+                            if(continuous){phraseBuffer.accept(snapshot,SystemClock.elapsedRealtime(),false);roundPartial=phraseBuffer.text();}else roundPartial=snapshot;
                             showPartial(roundPartial);
                         }
                     }
@@ -565,8 +568,9 @@ public class RainbowIme extends InputMethodService {
             googleHandler.removeCallbacks(resultTimeout);googleHandler.removeCallbacks(idle);
             String result=text==null?"":text.trim();
             if(!result.isEmpty()){
+                if(continuous){phraseBuffer.accept(result,SystemClock.elapsedRealtime(),true);result=phraseBuffer.text();}
                 String next=join(confirmed.toString(),result);confirmed.setLength(0);confirmed.append(next);
-                roundPartial=""; // Final result supersedes the partial for this round.
+                roundPartial="";phraseBuffer.reset(); // Merged final supersedes this round.
                 if(!awaiting&&!stopping)idleUntil=SystemClock.elapsedRealtime()+silence;
             }
             inSpeech=false;awaiting=false;releaseGoogleRecognizer();

@@ -44,7 +44,7 @@ public class SettingsActivity extends Activity {
     @Override protected void onDestroy(){cancelQwenDownload.set(true);super.onDestroy();}
     @Override public void onCreate(Bundle b) { super.onCreate(b); p=getSharedPreferences("style",0);
         ScrollView scroll=new ScrollView(this); LinearLayout l=new LinearLayout(this); l.setOrientation(1); l.setPadding(24,24,24,24); scroll.addView(l); setContentView(scroll);
-        TextView title=new TextView(this); title.setText("七彩注音輸入法 V1.0 TEST39\n獨立鍵盤原型・繁體中文"); title.setTextSize(24); l.addView(title);
+        TextView title=new TextView(this); title.setText("七彩注音輸入法 V1.0 TEST40\n獨立鍵盤原型・繁體中文"); title.setTextSize(24); l.addView(title);
         button(l,"1. 啟用七彩注音輸入法",()->startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)));
         button(l,"2. 切換目前輸入法",()->((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showInputMethodPicker());
         toggle(l,"智慧省電（鍵盤隱藏／熄屏優化）","smartPower",true);
@@ -101,7 +101,7 @@ public class SettingsActivity extends Activity {
         for(int j=0;j<googleSeconds.length;j++){RadioButton choice=new RadioButton(this);choice.setId(510+j);choice.setText(googleSeconds[j]+" 秒");googleDurations.addView(choice);}
         int savedGoogleDuration=p.getInt("googleDuration",120);googleDurations.check(savedGoogleDuration==30?510:savedGoogleDuration==60?511:512);
         googleDurations.setOnCheckedChangeListener((group,id)->{if(id>=510&&id<=512)p.edit().putInt("googleDuration",googleSeconds[id-510]).apply();});l.addView(googleDurations);
-        TextView googleInfo=new TextView(this);googleInfo.setText("預設使用 Google 原生單次辨識，避免反覆跳動。延長停頓提示需另行開啟，Google 可能不採用。連續辨識僅在成功取得文字後才嘗試接續，未辨識到文字或發生錯誤立即停止。再次按麥克風、離開鍵盤、熄屏或達時間上限即停止。若 Google 最終結果逾時或未回傳，保留最後一次暫時文字並嘗試插入；暫時文字可能未完全辨識，也可點選預覽提早插入。插入失敗時保留文字供點選。GIF 維持單次辨識。");l.addView(googleInfo);
+        TextView googleInfo=new TextView(this);googleInfo.setText("預設使用 Google 原生單次辨識，避免反覆跳動。延長停頓提示需另行開啟，Google 可能不採用。連續辨識會嘗試保留停頓前的句子並合併新句；同一句的暫時結果仍可修正。僅在取得最終文字後嘗試接續收音，未辨識到文字或發生錯誤即停止。再次按麥克風、離開鍵盤、熄屏或達時間上限即停止。若 Google 最終結果逾時或未回傳，保留最後一次暫時文字並嘗試插入；暫時文字可能未完全辨識，也可點選預覽提早插入。插入失敗時保留文字供點選。GIF 維持單次辨識。");l.addView(googleInfo);
         seek(l,"翻譯按鈕大小（%）","translateButtonScale",65,110,80);
         button(l,"授予語音麥克風權限（選用）",()->requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},1));
         EditText e=new EditText(this); e.setHint("空白測試欄：試打你好 ABC 123"); l.addView(e);
