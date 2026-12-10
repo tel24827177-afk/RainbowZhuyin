@@ -420,7 +420,7 @@ public class RainbowIme extends InputMethodService {
         if(mode==Mode.EN)return "en-US";
         return InternationalLayouts.TAGS[language];
     }
-    // TEST37: bounded, user-initiated Google speech session; only restart after
+    // TEST38: bounded, user-initiated Google speech session; only restart after
     // a terminal callback. Keep confirmed segments in memory until insertion.
     void voice(){
         if(!canVoice()||!screenInteractive||!imeWindowActive)return;
@@ -445,7 +445,8 @@ public class RainbowIme extends InputMethodService {
         final TranslationPanel target=translation;
         final boolean message=target==null||target.editingMessage(),gif=gifSearching;
         final String locale=googleVoiceLanguage();
-        final boolean continuous=!gif&&pref.getBoolean("googleContinuous",true);
+        final boolean continuous=!gif&&pref.getBoolean("googleContinuousSafe",false);
+        final boolean useSilenceHints=pref.getBoolean("googleSilenceHints",false);
         final int silence=Math.max(2000,Math.min(15000,pref.getInt("voiceSilence",8000)));
         final int duration=Math.max(30,Math.min(120,pref.getInt("googleDuration",120)));
         final StringBuilder confirmed=new StringBuilder();
@@ -462,7 +463,11 @@ public class RainbowIme extends InputMethodService {
         boolean active(){return googleSession==this&&voicePanel==p&&p.getParent()==root&&!sensitive&&screenInteractive&&imeWindowActive&&isInputViewShown()&&sameTarget();}
         void clearTimers(){googleHandler.removeCallbacks(restart);googleHandler.removeCallbacks(idle);googleHandler.removeCallbacks(limit);googleHandler.removeCallbacks(resultTimeout);}
         void begin(){
-            p.listening=true;p.waiting=false;p.preview.setMaxLines(4);
+            p.listening=true;p.waiting=false;
+            // Reserve the same area for status and partial results throughout a session.
+            p.status.setSingleLine(true);p.status.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            p.preview.setMinLines(2);p.preview.setMaxLines(2);p.preview.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            p.preview.setVisibility(View.INVISIBLE);
             googleHandler.postDelayed(limit,duration*1000L);
             startRound();
         }
@@ -478,7 +483,7 @@ public class RainbowIme extends InputMethodService {
         }
         void startRound(){
             if(!active()){if(googleSession==this)stopSpeech();return;}
-            if(stopping||SystemClock.elapsedRealtime()>=deadline||attempts>=60){finish("語音結束");return;}
+            if(stopping||SystemClock.elapsedRealtime()>=deadline||attempts>=20){finish("語音結束");return;}
             if(continuous&&attempts>0&&SystemClock.elapsedRealtime()>=idleUntil){finish("停頓時間已到");return;}
             releaseGoogleRecognizer();
             final int token=speechGeneration;
@@ -507,8 +512,8 @@ public class RainbowIme extends InputMethodService {
                     }
                     public void onError(int e){
                         if(!valid())return;
-                        boolean retry=e==SpeechRecognizer.ERROR_NO_MATCH||e==SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
-                        terminal("",retry,retry?"未辨識到文字":"Google 語音結束（"+e+"）");
+                        // Never restart on an empty or failed recognition; prevents repeated mic toggles.
+                        terminal("",false,(e==SpeechRecognizer.ERROR_NO_MATCH||e==SpeechRecognizer.ERROR_SPEECH_TIMEOUT)?"未辨識到文字":"Google 語音結束（"+e+"）");
                     }
                     public void onResults(Bundle b){
                         if(!valid())return;
@@ -530,9 +535,12 @@ public class RainbowIme extends InputMethodService {
                 i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
                 i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,locale);
                 i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
-                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,silence);
-                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,silence);
-                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,Math.min(silence,3000));
+                // Native timing is the compatibility default. These hints are optional
+                // because Google may ignore them or behave unexpectedly on some devices.
+                if(useSilenceHints){
+                    i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,silence);
+                    i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,silence);
+                }
                 speech.startListening(i);scheduleIdle();
             }catch(RuntimeException ex){finish("Google 語音無法啟動");}
         }
@@ -545,7 +553,7 @@ public class RainbowIme extends InputMethodService {
                 &&Character.UnicodeScript.of(right)==Character.UnicodeScript.LATIN;
             return a+(space?" ":"")+b;
         }
-        void showPartial(String part){p.partial(join(confirmed.toString(),part));}
+        void showPartial(String part){String display=join(confirmed.toString(),part);p.preview.setText(display);p.preview.setVisibility(display.isEmpty()?View.INVISIBLE:View.VISIBLE);}
         void terminal(String text,boolean retry,String reason){
             googleHandler.removeCallbacks(resultTimeout);googleHandler.removeCallbacks(idle);
             String result=text==null?"":text.trim();
@@ -554,11 +562,11 @@ public class RainbowIme extends InputMethodService {
                 if(!awaiting&&!stopping)idleUntil=SystemClock.elapsedRealtime()+silence;
             }
             inSpeech=false;awaiting=false;releaseGoogleRecognizer();showPartial("");
-            if(!continuous||stopping||!retry||SystemClock.elapsedRealtime()>=idleUntil||SystemClock.elapsedRealtime()>=deadline){
+            if(!continuous||stopping||!retry||result.isEmpty()||SystemClock.elapsedRealtime()>=idleUntil||SystemClock.elapsedRealtime()>=deadline){
                 finish(reason.isEmpty()?"語音完成":reason);return;
             }
             p.listening=true;p.waiting=false;p.status.setText("Google 連續語音：接續收音中…（再按停止）");
-            googleHandler.postDelayed(restart,300);scheduleIdle();
+            googleHandler.postDelayed(restart,800);scheduleIdle();
         }
         void requestStop(){
             if(!active()){stopSpeech();return;}
@@ -576,13 +584,13 @@ public class RainbowIme extends InputMethodService {
             if(!active()){if(googleSession==this)stopSpeech();return;}
             String text=confirmed.toString();
             releaseGoogle();p.listening=false;p.waiting=false;
-            if(text.isEmpty()){p.error(reason+"｜未辨識到文字，請再按 Google");return;}
+            if(text.isEmpty()){p.error(reason+"｜請再按 Google");p.preview.setVisibility(View.INVISIBLE);return;}
             if(gif){finishGifVoice(text);return;}
-            boolean stable=initialStart>=0&&initialEnd>=0&&selectionStart==initialStart&&selectionEnd==initialEnd;
-            if((target!=null&&!message)||stable){
+            boolean stable=(initialStart<0||initialEnd<0||selectionStart<0||selectionEnd<0)|| (selectionStart==initialStart&&selectionEnd==initialEnd);
+            if((target!=null&&!message)||(stable&&getCurrentInputConnection()!=null)){
                 commit(text);stopSpeech();return;
             }
-            p.status.setText("Google 語音完成｜編輯位置需確認，點文字插入");
+            p.status.setText("Google 語音完成｜點文字插入");
             p.partial(text);
             p.preview.setOnClickListener(v->{
                 if(voicePanel==p&&p.getParent()==root&&screenInteractive&&imeWindowActive&&!sensitive&&isInputViewShown()&&sameTarget()){
