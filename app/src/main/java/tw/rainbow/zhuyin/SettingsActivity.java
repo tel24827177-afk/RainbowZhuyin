@@ -44,7 +44,7 @@ public class SettingsActivity extends Activity {
     @Override protected void onDestroy(){cancelQwenDownload.set(true);super.onDestroy();}
     @Override public void onCreate(Bundle b) { super.onCreate(b); p=getSharedPreferences("style",0);
         ScrollView scroll=new ScrollView(this); LinearLayout l=new LinearLayout(this); l.setOrientation(1); l.setPadding(24,24,24,24); scroll.addView(l); setContentView(scroll);
-        TextView title=new TextView(this); title.setText("七彩注音輸入法 V1.0 TEST36\n獨立鍵盤原型・繁體中文"); title.setTextSize(24); l.addView(title);
+        TextView title=new TextView(this); title.setText("七彩注音輸入法 V1.0 TEST37\n獨立鍵盤原型・繁體中文"); title.setTextSize(24); l.addView(title);
         button(l,"1. 啟用七彩注音輸入法",()->startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)));
         button(l,"2. 切換目前輸入法",()->((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showInputMethodPicker());
         toggle(l,"智慧省電（鍵盤隱藏／熄屏優化）","smartPower",true);
@@ -93,7 +93,14 @@ public class SettingsActivity extends Activity {
         });
         button(l,"取消 AI 模型下載",()->{cancelQwenDownload.set(true);qwenState.setText("已要求取消下載");});
         button(l,"刪除舊 Qwen3-ASR 模型（釋放約1GB）",()->new android.app.AlertDialog.Builder(this).setTitle("刪除舊模型").setMessage("只刪除 TEST16 的 Qwen3-ASR 模型，不影響 SenseVoice、Google 語音或鍵盤設定。").setNegativeButton("取消",null).setPositiveButton("刪除",(d,w)->{boolean ok=QwenVoice.removeOldModel(this);android.widget.Toast.makeText(this,ok?"舊模型已移除":"目前無法刪除，請停止語音或下載後重試",0).show();}).show());
-        seek(l,"Google 語音停頓等待（毫秒；視服務支援）","voiceSilence",1500,8000,4000);
+        toggle(l,"Google 語音連續辨識（提前結束時自動接續）","googleContinuous",true);
+        seek(l,"Google 語音停頓等待（毫秒；視服務支援）","voiceSilence",2000,15000,8000);
+        TextView googleDurationLabel=new TextView(this);googleDurationLabel.setText("Google 語音單次最長輸入時間");l.addView(googleDurationLabel);
+        RadioGroup googleDurations=new RadioGroup(this);int[] googleSeconds={30,60,120};
+        for(int j=0;j<googleSeconds.length;j++){RadioButton choice=new RadioButton(this);choice.setId(510+j);choice.setText(googleSeconds[j]+" 秒");googleDurations.addView(choice);}
+        int savedGoogleDuration=p.getInt("googleDuration",120);googleDurations.check(savedGoogleDuration==30?510:savedGoogleDuration==60?511:512);
+        googleDurations.setOnCheckedChangeListener((group,id)->{if(id>=510&&id<=512)p.edit().putInt("googleDuration",googleSeconds[id-510]).apply();});l.addView(googleDurations);
+        TextView googleInfo=new TextView(this);googleInfo.setText("連續辨識僅在主動按 Google 麥克風後啟用。Google 提前結束時，鍵盤嘗試接續收音；可能有短暫空檔。停頓逾時、再次按麥克風、離開鍵盤、熄屏或達時間上限即停止。GIF 語音搜尋維持單次辨識。Google 語音可能使用網路並增加耗電。");l.addView(googleInfo);
         seek(l,"翻譯按鈕大小（%）","translateButtonScale",65,110,80);
         button(l,"授予語音麥克風權限（選用）",()->requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},1));
         EditText e=new EditText(this); e.setHint("空白測試欄：試打你好 ABC 123"); l.addView(e);

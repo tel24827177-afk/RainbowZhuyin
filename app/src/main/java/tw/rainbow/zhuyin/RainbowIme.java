@@ -25,10 +25,12 @@ public class RainbowIme extends InputMethodService {
     String predictionContext=""; boolean showingPrediction=false; int predictionExpected=-1;
     HandwritingPanel handwriting; QwenVoice qwenVoice; SpeechRecognizer speech; VoicePanel voicePanel; int speechGeneration=0; int session=0; int selectionStart=-1,selectionEnd=-1; SharedPreferences pref; final Map<String,String> dict=new HashMap<>(); volatile ZhuyinLexicon lexicon;
     private boolean screenInteractive=true,imeWindowActive=false,powerReceiverRegistered=false;
+    private GoogleSession googleSession;
+    private final Handler googleHandler=new Handler(Looper.getMainLooper());
     private final BroadcastReceiver powerReceiver=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
             String action=intent.getAction();
-            if(Intent.ACTION_SCREEN_OFF.equals(action)){screenInteractive=false;if(smartPower()){if(gifPanel!=null)gifPanel.updatePowerVisibility();QwenVoice.requestIdleRelease();}}
+            if(Intent.ACTION_SCREEN_OFF.equals(action)){screenInteractive=false;if(googleSession!=null)stopSpeech();if(smartPower()){if(gifPanel!=null)gifPanel.updatePowerVisibility();QwenVoice.requestIdleRelease();}}
             else if(Intent.ACTION_SCREEN_ON.equals(action)){screenInteractive=true;if(smartPower())resumePowerVisuals();}
         }
     };
@@ -50,7 +52,7 @@ public class RainbowIme extends InputMethodService {
         powerReceiverRegistered=true;
     }
     @Override public void onWindowShown(){super.onWindowShown();imeWindowActive=true;if(smartPower())resumePowerVisuals();}
-    @Override public void onWindowHidden(){imeWindowActive=false;if(smartPower()){if(gifPanel!=null)gifPanel.updatePowerVisibility();QwenVoice.requestIdleRelease();}super.onWindowHidden();}
+    @Override public void onWindowHidden(){imeWindowActive=false;if(googleSession!=null)stopSpeech();if(smartPower()){if(gifPanel!=null)gifPanel.updatePowerVisibility();QwenVoice.requestIdleRelease();}super.onWindowHidden();}
     @Override public void onCreate(){super.onCreate();pref=getSharedPreferences("style",0);initPowerReceiver();language=Math.max(0,Math.min(InternationalLayouts.NAMES.length-1,pref.getInt("language",0)));lastLetters=language==0?Mode.ZH:language==1?Mode.EN:Mode.INTL;
         String[] data={"ㄋㄧˇ=你妳擬","ㄋㄧ=你妳","ㄏㄠˇ=好","ㄏㄠ=好號","ㄨㄛˇ=我","ㄨㄛ=我","ㄕˋ=是事市式試","ㄕ=是十時","ㄉㄜ˙=的得地","ㄉㄜ=的得地","ㄗㄞˋ=在再","ㄗㄞ=在再","ㄐㄧㄢˋ=見件建","ㄒㄧㄝˋ=謝卸","ㄒㄧㄝ=些謝","ㄇㄚ˙=嗎嘛","ㄇㄚ=嗎媽","ㄏㄣˇ=很","ㄏㄣ=很","ㄉㄨㄛ=多","ㄅㄨˋ=不步部","ㄅㄨ=不布","ㄧ=一衣依","ㄦˋ=二","ㄙㄢ=三","ㄓㄨㄥ=中鐘","ㄨㄣˊ=文聞","ㄊㄞˊ=台臺","ㄨㄢ=灣彎","ㄇㄠ=貓","ㄍㄨㄥ=工公功","ㄙ=司思","ㄏㄨㄟˋ=會匯","ㄊㄧㄢ=天","ㄐㄧㄣ=今金","ㄑㄧㄥˇ=請","ㄒㄧㄤˇ=想響","ㄔㄧ=吃","ㄈㄢˋ=飯犯","ㄎㄜˇ=可","ㄧˇ=以已","ㄌㄜ˙=了","ㄌㄜ=了樂","ㄧㄡˇ=有友","ㄇㄟˊ=沒梅","ㄕㄨㄟˇ=水","ㄒㄧㄣ=心新","ㄖㄣˊ=人仁","ㄏㄨㄚˋ=話畫","ㄉㄚˋ=大","ㄒㄧㄠˇ=小","ㄉㄧㄢˋ=電店","ㄏㄠˋ=號","ㄎㄨㄞˋ=快塊","ㄌㄞˊ=來","ㄑㄩˋ=去","ㄗㄡˇ=走","ㄋㄧㄠˇ=鳥","ㄨㄣˋ=問"}; for(String s:data){String[] t=s.split("=");dict.put(t[0],t[1]);} new Thread(()->{try{lexicon=ZhuyinLexicon.load(this);new Handler(Looper.getMainLooper()).post(()->{if(isInputViewShown())refreshCandidates();});}catch(java.io.IOException e){android.util.Log.e("RainbowZhuyin","Offline lexicon unavailable",e);}},"zhuyin-dictionary").start();}
     boolean inner(){return getResources().getConfiguration().screenWidthDp>=600;}
@@ -70,7 +72,7 @@ public class RainbowIme extends InputMethodService {
     void resetGif(){closeGifPanel();gifSearching=false;gifQuery.setLength(0);}
     void closeHandwriting(){if(handwriting!=null){handwriting.dispose();handwriting=null;}}
     void closeTranslation(){if(translation!=null){translation.dispose();translation=null;}}
-    void build(){resetPrediction();cancelResize();closeGifPanel();closeHandwriting();keyRows.clear();loadAppearance();root=new LinearLayout(this){final Paint p=new Paint(3);final Paint bgPaint=new Paint(3);@Override protected void onDraw(Canvas c){super.onDraw(c);if(appearance!=null)ThemeStore.background(c,bgPaint,getWidth(),getHeight(),appearance,themePhoto);}@Override protected void dispatchDraw(Canvas c){super.dispatchDraw(c);if(pref.getBoolean("outer",true)){float w=dp(pref.getInt("width",2));p.setShader(new SweepGradient(getWidth()/2f,getHeight()/2f,new int[]{hue(0),hue(60),hue(120),hue(180),hue(240),hue(300),hue(0)},null));p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(w);c.drawRoundRect(w/2,w/2,getWidth()-w/2,getHeight()-w/2,dp(8),dp(8),p);p.setShader(null);}if(rainbowBorderEnabled()&&pref.getInt("speed",4)>0&&(!smartPower()||pref.getBoolean("outer",true))&&powerVisualsAllowed(this))postInvalidateDelayed(45);}};root.setOrientation(1);root.setBackgroundColor(backgroundColor());root.setWillNotDraw(false);root.setPadding(dp(3),dp(3),dp(3),dp(sizePref("bottomSpace",3)));
+    void build(){if(googleSession!=null)stopSpeech();resetPrediction();cancelResize();closeGifPanel();closeHandwriting();keyRows.clear();loadAppearance();root=new LinearLayout(this){final Paint p=new Paint(3);final Paint bgPaint=new Paint(3);@Override protected void onDraw(Canvas c){super.onDraw(c);if(appearance!=null)ThemeStore.background(c,bgPaint,getWidth(),getHeight(),appearance,themePhoto);}@Override protected void dispatchDraw(Canvas c){super.dispatchDraw(c);if(pref.getBoolean("outer",true)){float w=dp(pref.getInt("width",2));p.setShader(new SweepGradient(getWidth()/2f,getHeight()/2f,new int[]{hue(0),hue(60),hue(120),hue(180),hue(240),hue(300),hue(0)},null));p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(w);c.drawRoundRect(w/2,w/2,getWidth()-w/2,getHeight()-w/2,dp(8),dp(8),p);p.setShader(null);}if(rainbowBorderEnabled()&&pref.getInt("speed",4)>0&&(!smartPower()||pref.getBoolean("outer",true))&&powerVisualsAllowed(this))postInvalidateDelayed(45);}};root.setOrientation(1);root.setBackgroundColor(backgroundColor());root.setWillNotDraw(false);root.setPadding(dp(3),dp(3),dp(3),dp(sizePref("bottomSpace",3)));
         if(translation!=null&&!sensitive){if(translation.getParent() instanceof ViewGroup)((ViewGroup)translation.getParent()).removeView(translation);root.addView(translation,new LinearLayout.LayoutParams(-1,-2));}
         toolbarSlot=new FrameLayout(this);root.addView(toolbarSlot,new LinearLayout.LayoutParams(-1,dp(36)));
         tools=row();toolbarSlot.addView(tools,new FrameLayout.LayoutParams(-1,-1));
@@ -398,7 +400,8 @@ public class RainbowIme extends InputMethodService {
                 });
             }));
     }
-    void releaseGoogle(){speechGeneration++;if(speech!=null){SpeechRecognizer x=speech;speech=null;try{x.cancel();x.destroy();}catch(RuntimeException ignored){}}}
+    void releaseGoogle(){if(googleSession!=null){GoogleSession g=googleSession;googleSession=null;g.clearTimers();}releaseGoogleRecognizer();}
+    void releaseGoogleRecognizer(){speechGeneration++;if(speech!=null){SpeechRecognizer x=speech;speech=null;try{x.cancel();x.destroy();}catch(RuntimeException ignored){}}}
     void stopSpeech(){if(qwenVoice!=null){qwenVoice.cancel();qwenVoice=null;}releaseGoogle();if(voicePanel!=null){if(voicePanel.getParent() instanceof ViewGroup)((ViewGroup)voicePanel.getParent()).removeView(voicePanel);voicePanel=null;}}
     boolean canVoice(){if(sensitive||!isInputViewShown()){return false;}if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){Toast.makeText(this,"請先在設定頁授予麥克風權限",0).show();return false;}return true;}
     VoicePanel panel(){if(voicePanel==null){stopSpeech();voicePanel=new VoicePanel();root.addView(voicePanel,0,new LinearLayout.LayoutParams(-1,-2));}return voicePanel;}
@@ -417,5 +420,175 @@ public class RainbowIme extends InputMethodService {
         if(mode==Mode.EN)return "en-US";
         return InternationalLayouts.TAGS[language];
     }
-    void voice(){if(!canVoice())return;if(qwenVoice!=null)stopSpeech();VoicePanel p=panel();if(p.listening){p.listening=false;p.waiting=true;p.status.setText("辨識中…");if(speech!=null)speech.stopListening();return;}if(p.waiting)return;releaseGoogle();ComponentName google=null;for(ResolveInfo ri:getPackageManager().queryIntentServices(new Intent(RecognitionService.SERVICE_INTERFACE),0)){if(ri.serviceInfo!=null&&(ri.serviceInfo.packageName.equals("com.google.android.googlequicksearchbox")||ri.serviceInfo.packageName.equals("com.google.android.tts"))){google=new ComponentName(ri.serviceInfo.packageName,ri.serviceInfo.name);break;}}if(google==null){p.error("未找到可用 Google 語音服務");return;}final int token=speechGeneration,editor=session;try{speech=SpeechRecognizer.createSpeechRecognizer(this,google);p.listening=true;p.preview.setText("");p.preview.setVisibility(View.GONE);p.status.setText("Google 語音：請說話（再按麥克風結束）");speech.setRecognitionListener(new RecognitionListener(){boolean valid(){return token==speechGeneration&&editor==session&&voicePanel==p&&!sensitive&&isInputViewShown();}public void onReadyForSpeech(Bundle b){}public void onBeginningOfSpeech(){}public void onRmsChanged(float f){}public void onBufferReceived(byte[] b){}public void onEndOfSpeech(){if(valid()){p.listening=false;p.waiting=true;p.status.setText("等待辨識結果…");}}public void onError(int e){if(valid())p.error("Google 語音結束（"+e+"），請再按麥克風");}public void onResults(Bundle b){if(valid()){ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);p.result(a==null||a.isEmpty()?"":a.get(0));}}public void onPartialResults(Bundle b){if(valid()){ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);if(a!=null&&!a.isEmpty())p.partial(a.get(0));}}public void onEvent(int i,Bundle b){}});Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,googleVoiceLanguage());i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);long delay=pref.getInt("voiceSilence",4000);i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,delay);i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,delay);i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,Math.min(delay,3000));speech.startListening(i);}catch(RuntimeException ex){releaseGoogle();p.error("Google 語音無法啟動");}}
+    // TEST37: bounded, user-initiated Google speech session; only restart after
+    // a terminal callback. Keep confirmed segments in memory until insertion.
+    void voice(){
+        if(!canVoice()||!screenInteractive||!imeWindowActive)return;
+        if(googleSession!=null){googleSession.requestStop();return;}
+        if(qwenVoice!=null)stopSpeech();
+        stopSpeech();
+        VoicePanel p=panel();
+        ComponentName google=null;
+        for(ResolveInfo ri:getPackageManager().queryIntentServices(new Intent(RecognitionService.SERVICE_INTERFACE),0)){
+            if(ri.serviceInfo!=null&&(ri.serviceInfo.packageName.equals("com.google.android.googlequicksearchbox")||ri.serviceInfo.packageName.equals("com.google.android.tts"))){
+                google=new ComponentName(ri.serviceInfo.packageName,ri.serviceInfo.name);break;
+            }
+        }
+        if(google==null){p.error("未找到可用 Google 語音服務");return;}
+        GoogleSession g=new GoogleSession(p,google);
+        googleSession=g;g.begin();
+    }
+    private final class GoogleSession {
+        final VoicePanel p;
+        final ComponentName service;
+        final int editor=session,initialStart=selectionStart,initialEnd=selectionEnd;
+        final TranslationPanel target=translation;
+        final boolean message=target==null||target.editingMessage(),gif=gifSearching;
+        final String locale=googleVoiceLanguage();
+        final boolean continuous=!gif&&pref.getBoolean("googleContinuous",true);
+        final int silence=Math.max(2000,Math.min(15000,pref.getInt("voiceSilence",8000)));
+        final int duration=Math.max(30,Math.min(120,pref.getInt("googleDuration",120)));
+        final StringBuilder confirmed=new StringBuilder();
+        final long deadline=SystemClock.elapsedRealtime()+duration*1000L;
+        long idleUntil=SystemClock.elapsedRealtime()+silence;
+        boolean inSpeech=false,awaiting=false,stopping=false,heard=false;
+        int attempts=0;
+        final Runnable restart=()->startRound();
+        final Runnable idle=()->checkIdle();
+        final Runnable limit=()->{if(active())finish("已達語音時間上限");};
+        final Runnable resultTimeout=()->{if(active())finish("Google 回傳逾時");};
+        GoogleSession(VoicePanel p,ComponentName service){this.p=p;this.service=service;}
+        boolean sameTarget(){return session==editor&&translation==target&&gifSearching==gif&&(target==null||target.editingMessage()==message)&&locale.equals(googleVoiceLanguage());}
+        boolean active(){return googleSession==this&&voicePanel==p&&p.getParent()==root&&!sensitive&&screenInteractive&&imeWindowActive&&isInputViewShown()&&sameTarget();}
+        void clearTimers(){googleHandler.removeCallbacks(restart);googleHandler.removeCallbacks(idle);googleHandler.removeCallbacks(limit);googleHandler.removeCallbacks(resultTimeout);}
+        void begin(){
+            p.listening=true;p.waiting=false;p.preview.setMaxLines(4);
+            googleHandler.postDelayed(limit,duration*1000L);
+            startRound();
+        }
+        void scheduleIdle(){
+            googleHandler.removeCallbacks(idle);
+            if(continuous&&!inSpeech&&!awaiting&&!stopping)
+                googleHandler.postDelayed(idle,Math.max(1,idleUntil-SystemClock.elapsedRealtime()));
+        }
+        void checkIdle(){
+            if(!active()){if(googleSession==this)stopSpeech();return;}
+            if(!inSpeech&&!awaiting&&SystemClock.elapsedRealtime()>=idleUntil)requestStop();
+            else scheduleIdle();
+        }
+        void startRound(){
+            if(!active()){if(googleSession==this)stopSpeech();return;}
+            if(stopping||SystemClock.elapsedRealtime()>=deadline||attempts>=60){finish("語音結束");return;}
+            if(continuous&&attempts>0&&SystemClock.elapsedRealtime()>=idleUntil){finish("停頓時間已到");return;}
+            releaseGoogleRecognizer();
+            final int token=speechGeneration;
+            attempts++;inSpeech=false;awaiting=false;heard=false;
+            p.listening=true;p.waiting=false;
+            p.status.setText(continuous?"Google 連續語音：請說話（再按停止）":"Google 語音：請說話（再按停止）");
+            showPartial("");
+            try{
+                speech=SpeechRecognizer.createSpeechRecognizer(RainbowIme.this,service);
+                speech.setRecognitionListener(new RecognitionListener(){
+                    boolean valid(){
+                        if(token!=speechGeneration||googleSession!=GoogleSession.this)return false;
+                        if(!active()){stopSpeech();return false;}
+                        return true;
+                    }
+                    public void onReadyForSpeech(Bundle b){if(valid()&&!stopping&&!awaiting)p.status.setText(continuous?"Google 連續語音：請說話（再按停止）":"Google 語音：請說話（再按停止）");}
+                    public void onBeginningOfSpeech(){if(valid()&&!stopping&&!awaiting){heard=true;inSpeech=true;googleHandler.removeCallbacks(idle);}}
+                    public void onRmsChanged(float f){}
+                    public void onBufferReceived(byte[] b){}
+                    public void onEndOfSpeech(){
+                        if(!valid())return;
+                        if(heard&&!awaiting&&!stopping)idleUntil=SystemClock.elapsedRealtime()+silence;
+                        inSpeech=false;awaiting=true;googleHandler.removeCallbacks(idle);
+                        p.status.setText("Google 語音：等待本段辨識…");
+                        googleHandler.removeCallbacks(resultTimeout);googleHandler.postDelayed(resultTimeout,4000);
+                    }
+                    public void onError(int e){
+                        if(!valid())return;
+                        boolean retry=e==SpeechRecognizer.ERROR_NO_MATCH||e==SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
+                        terminal("",retry,retry?"未辨識到文字":"Google 語音結束（"+e+"）");
+                    }
+                    public void onResults(Bundle b){
+                        if(!valid())return;
+                        ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        terminal(a==null||a.isEmpty()?"":a.get(0),true,"");
+                    }
+                    public void onPartialResults(Bundle b){
+                        if(!valid())return;
+                        ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        if(a!=null&&!a.isEmpty()&&!a.get(0).trim().isEmpty()){
+                            heard=true;
+                            if(!awaiting&&!stopping){inSpeech=true;googleHandler.removeCallbacks(idle);}
+                            showPartial(a.get(0));
+                        }
+                    }
+                    public void onEvent(int i,Bundle b){}
+                });
+                Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,locale);
+                i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
+                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,silence);
+                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,silence);
+                i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,Math.min(silence,3000));
+                speech.startListening(i);scheduleIdle();
+            }catch(RuntimeException ex){finish("Google 語音無法啟動");}
+        }
+        String join(String a,String b){
+            if(a.isEmpty())return b;
+            if(b.isEmpty())return a;
+            int left=a.codePointBefore(a.length()),right=b.codePointAt(0);
+            boolean space=Character.isLetterOrDigit(left)&&Character.isLetterOrDigit(right)
+                &&Character.UnicodeScript.of(left)==Character.UnicodeScript.LATIN
+                &&Character.UnicodeScript.of(right)==Character.UnicodeScript.LATIN;
+            return a+(space?" ":"")+b;
+        }
+        void showPartial(String part){p.partial(join(confirmed.toString(),part));}
+        void terminal(String text,boolean retry,String reason){
+            googleHandler.removeCallbacks(resultTimeout);googleHandler.removeCallbacks(idle);
+            String result=text==null?"":text.trim();
+            if(!result.isEmpty()){
+                String next=join(confirmed.toString(),result);confirmed.setLength(0);confirmed.append(next);
+                if(!awaiting&&!stopping)idleUntil=SystemClock.elapsedRealtime()+silence;
+            }
+            inSpeech=false;awaiting=false;releaseGoogleRecognizer();showPartial("");
+            if(!continuous||stopping||!retry||SystemClock.elapsedRealtime()>=idleUntil||SystemClock.elapsedRealtime()>=deadline){
+                finish(reason.isEmpty()?"語音完成":reason);return;
+            }
+            p.listening=true;p.waiting=false;p.status.setText("Google 連續語音：接續收音中…（再按停止）");
+            googleHandler.postDelayed(restart,300);scheduleIdle();
+        }
+        void requestStop(){
+            if(!active()){stopSpeech();return;}
+            if(stopping)return;
+            stopping=true;googleHandler.removeCallbacks(restart);googleHandler.removeCallbacks(idle);
+            p.listening=false;p.waiting=true;p.status.setText("Google 語音：辨識中…");
+            if(speech==null){finish("語音完成");return;}
+            try{
+                boolean alreadyEnded=awaiting;awaiting=true;
+                googleHandler.removeCallbacks(resultTimeout);googleHandler.postDelayed(resultTimeout,3000);
+                if(!alreadyEnded)speech.stopListening();
+            }catch(RuntimeException ex){finish("Google 語音已停止");}
+        }
+        void finish(String reason){
+            if(!active()){if(googleSession==this)stopSpeech();return;}
+            String text=confirmed.toString();
+            releaseGoogle();p.listening=false;p.waiting=false;
+            if(text.isEmpty()){p.error(reason+"｜未辨識到文字，請再按 Google");return;}
+            if(gif){finishGifVoice(text);return;}
+            boolean stable=initialStart>=0&&initialEnd>=0&&selectionStart==initialStart&&selectionEnd==initialEnd;
+            if((target!=null&&!message)||stable){
+                commit(text);stopSpeech();return;
+            }
+            p.status.setText("Google 語音完成｜編輯位置需確認，點文字插入");
+            p.partial(text);
+            p.preview.setOnClickListener(v->{
+                if(voicePanel==p&&p.getParent()==root&&screenInteractive&&imeWindowActive&&!sensitive&&isInputViewShown()&&sameTarget()){
+                    commit(text);stopSpeech();
+                }
+            });
+        }
+    }
 }
