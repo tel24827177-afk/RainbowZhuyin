@@ -44,13 +44,15 @@ public class SettingsActivity extends Activity {
     @Override protected void onDestroy(){cancelQwenDownload.set(true);super.onDestroy();}
     @Override public void onCreate(Bundle b) { super.onCreate(b); p=getSharedPreferences("style",0);
         ScrollView scroll=new ScrollView(this); LinearLayout l=new LinearLayout(this); l.setOrientation(1); l.setPadding(24,24,24,24); scroll.addView(l); setContentView(scroll);
-        TextView title=new TextView(this); title.setText("七彩注音輸入法 V1.0 TEST40\n獨立鍵盤原型・繁體中文"); title.setTextSize(24); l.addView(title);
+        TextView title=new TextView(this); title.setText("七彩注音輸入法 V1.0 TEST41\n獨立鍵盤原型・繁體中文"); title.setTextSize(24); l.addView(title);
         button(l,"1. 啟用七彩注音輸入法",()->startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)));
         button(l,"2. 切換目前輸入法",()->((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showInputMethodPicker());
         toggle(l,"智慧省電（鍵盤隱藏／熄屏優化）","smartPower",true);
         TextView powerNote=new TextView(this);powerNote.setText("獨立於手機省電模式。隱藏鍵盤或熄屏時停止不必要的七彩動畫與 GIF 播放；固定配色不持續重繪，GIF 僅播放可見圖片。離開鍵盤時提前釋放閒置 AI 語音模型記憶體，不刪除模型；亮屏動畫速度、辨識設定與每7天翻譯模型更新維持原樣。重新叫出鍵盤後套用。");l.addView(powerNote);
         toggle(l,"整體七彩外框","outer",true); toggle(l,"個別按鍵七彩外框","keys",true); toggle(l,"按鍵音效","sound",false); seek(l,"音效音量（受系統音效設定影響）","soundVolume",0,100,60); toggle(l,"按鍵震動","vibration",false); seek(l,"震動時間（毫秒）","vibrationMs",5,60,18); seek(l,"震動強度（硬體支援時）","vibrationStrength",1,100,50);
         seek(l,"線條寬度","width",1,7,2); seek(l,"流動速度（0 為靜止）","speed",0,10,4); seek(l,"亮度","brightness",30,100,100); seek(l,"內螢幕鍵盤高度（%）","heightInner",55,155,p.getInt("height",100)); seek(l,"外螢幕鍵盤高度（%）","heightOuter",55,155,p.getInt("height",100)); seek(l,"內螢幕鍵盤寬度（%）","areaWidthInner",60,100,p.getInt("keyAreaWidth",100)); seek(l,"外螢幕鍵盤寬度（%）","areaWidthOuter",60,100,p.getInt("keyAreaWidth",100)); seek(l,"內螢幕底部留白（dp）","bottomSpaceInner",0,35,3); seek(l,"外螢幕底部留白（dp）","bottomSpaceOuter",0,35,3); seek(l,"退格長按啟動時間（毫秒）","repeatDelay",200,650,350); seek(l,"退格連續刪除間隔（毫秒）","repeatInterval",35,150,65); seek(l,"按鍵間距（dp）","keyGap",1,5,2); seek(l,"按鍵文字大小（%）","fontScale",70,150,100);
+        toggle(l,"記憶上次使用的鍵盤模式（跨 APP）","rememberKeyboardMode",true);
+        TextView rememberInfo=new TextView(this);rememberInfo.setText("記憶手寫、注音、英文及其他語言鍵盤；切換 APP 或重啟手機後恢復。數字、符號、表情、GIF 等暫時頁面不覆蓋記憶；特殊數字／電話／密碼欄仍使用原有相容布局。關閉後依原本語言設定開啟鍵盤。");l.addView(rememberInfo);
         toggle(l,"英文鍵盤頂部數字列（1–0）","englishNumberRow",true);
         button(l,"🎨 鍵盤主題／相簿照片背景",()->startActivity(new Intent(this,ThemeActivity.class)));
         TextView themeNote=new TextView(this);themeNote.setText("下方配色可直接修改目前螢幕的主題，不會刪除照片或收藏。選擇黑色／白色／自訂顏色可切回原本主題；關閉獨立背景可恢復主題照片或漸層。");l.addView(themeNote);

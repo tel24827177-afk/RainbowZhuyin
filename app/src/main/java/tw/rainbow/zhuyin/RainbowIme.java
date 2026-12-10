@@ -14,7 +14,7 @@ import java.util.*;
 
 public class RainbowIme extends InputMethodService {
     enum Mode { ZH, EN, NUM, SYMBOL, EMOJI, HAND, INTL, LANG, ACCENT, MORE, GIF }
-    Mode mode=Mode.ZH, lastLetters=Mode.ZH; int language=0; TranslationPanel translation; boolean caps=false, sensitive=false; int emojiPage=0; int symbolPage=0;
+    Mode mode=Mode.ZH, lastLetters=Mode.ZH; int language=0; TranslationPanel translation; boolean caps=false, sensitive=false, forcedEditorMode=false; int emojiPage=0; int symbolPage=0;
     LinearLayout root, candidates, tools; HorizontalScrollView candidateScroll; FrameLayout toolbarSlot;
     ThemeStore.Style appearance; Bitmap themePhoto; String loadedThemePhoto="";
     Mode auxiliaryReturn=Mode.ZH;
@@ -53,14 +53,25 @@ public class RainbowIme extends InputMethodService {
     }
     @Override public void onWindowShown(){super.onWindowShown();imeWindowActive=true;if(smartPower())resumePowerVisuals();}
     @Override public void onWindowHidden(){imeWindowActive=false;if(googleSession!=null)stopSpeech();if(smartPower()){if(gifPanel!=null)gifPanel.updatePowerVisibility();QwenVoice.requestIdleRelease();}super.onWindowHidden();}
-    @Override public void onCreate(){super.onCreate();pref=getSharedPreferences("style",0);initPowerReceiver();language=Math.max(0,Math.min(InternationalLayouts.NAMES.length-1,pref.getInt("language",0)));lastLetters=language==0?Mode.ZH:language==1?Mode.EN:Mode.INTL;
+    @Override public void onCreate(){super.onCreate();pref=getSharedPreferences("style",0);initPowerReceiver();restorePreferredLanguage();mode=preferredKeyboardMode();auxiliaryReturn=mode;
         String[] data={"ㄋㄧˇ=你妳擬","ㄋㄧ=你妳","ㄏㄠˇ=好","ㄏㄠ=好號","ㄨㄛˇ=我","ㄨㄛ=我","ㄕˋ=是事市式試","ㄕ=是十時","ㄉㄜ˙=的得地","ㄉㄜ=的得地","ㄗㄞˋ=在再","ㄗㄞ=在再","ㄐㄧㄢˋ=見件建","ㄒㄧㄝˋ=謝卸","ㄒㄧㄝ=些謝","ㄇㄚ˙=嗎嘛","ㄇㄚ=嗎媽","ㄏㄣˇ=很","ㄏㄣ=很","ㄉㄨㄛ=多","ㄅㄨˋ=不步部","ㄅㄨ=不布","ㄧ=一衣依","ㄦˋ=二","ㄙㄢ=三","ㄓㄨㄥ=中鐘","ㄨㄣˊ=文聞","ㄊㄞˊ=台臺","ㄨㄢ=灣彎","ㄇㄠ=貓","ㄍㄨㄥ=工公功","ㄙ=司思","ㄏㄨㄟˋ=會匯","ㄊㄧㄢ=天","ㄐㄧㄣ=今金","ㄑㄧㄥˇ=請","ㄒㄧㄤˇ=想響","ㄔㄧ=吃","ㄈㄢˋ=飯犯","ㄎㄜˇ=可","ㄧˇ=以已","ㄌㄜ˙=了","ㄌㄜ=了樂","ㄧㄡˇ=有友","ㄇㄟˊ=沒梅","ㄕㄨㄟˇ=水","ㄒㄧㄣ=心新","ㄖㄣˊ=人仁","ㄏㄨㄚˋ=話畫","ㄉㄚˋ=大","ㄒㄧㄠˇ=小","ㄉㄧㄢˋ=電店","ㄏㄠˋ=號","ㄎㄨㄞˋ=快塊","ㄌㄞˊ=來","ㄑㄩˋ=去","ㄗㄡˇ=走","ㄋㄧㄠˇ=鳥","ㄨㄣˋ=問"}; for(String s:data){String[] t=s.split("=");dict.put(t[0],t[1]);} new Thread(()->{try{lexicon=ZhuyinLexicon.load(this);new Handler(Looper.getMainLooper()).post(()->{if(isInputViewShown())refreshCandidates();});}catch(java.io.IOException e){android.util.Log.e("RainbowZhuyin","Offline lexicon unavailable",e);}},"zhuyin-dictionary").start();}
+    // TEST41: persist only the explicitly selected primary keyboard, not transient pages
+    // or a layout forced by an editor. Keep the existing language preference compatible.
+    void restorePreferredLanguage(){language=Math.max(0,Math.min(InternationalLayouts.NAMES.length-1,pref.getInt("language",0)));lastLetters=language==0?Mode.ZH:language==1?Mode.EN:Mode.INTL;}
+    boolean primaryKeyboard(Mode m){return m==Mode.ZH||m==Mode.EN||m==Mode.HAND||m==Mode.INTL;}
+    Mode preferredKeyboardMode(){
+        if(!pref.getBoolean("rememberKeyboardMode",true))return lastLetters;
+        String saved=pref.getString("lastPrimaryKeyboardMode","");
+        if("HAND".equals(saved))return Mode.HAND;
+        // The existing language preference is the source of truth for letter layouts.
+        return lastLetters;
+    }
     boolean inner(){return getResources().getConfiguration().screenWidthDp>=600;}
     boolean englishNumberRow(){return mode==Mode.EN&&pref.getBoolean("englishNumberRow",true);}
     int sizePref(String key,int fallback){return pref.getInt(key+(inner()?"Inner":"Outer"),fallback);}
     @Override public View onCreateInputView(){build();return keyboardHost;}
     @Override public boolean onEvaluateFullscreenMode(){return false;}
-    @Override public void onStartInput(EditorInfo e,boolean restarting){super.onStartInput(e,restarting);selectionStart=e.initialSelStart;selectionEnd=e.initialSelEnd;resetPrediction();session++;stopSpeech();resetGif();closeHandwriting();closeTranslation();composing.setLength(0);int c=e.inputType&InputType.TYPE_MASK_CLASS;int v=e.inputType&InputType.TYPE_MASK_VARIATION;sensitive=(c==InputType.TYPE_CLASS_TEXT&&(v==InputType.TYPE_TEXT_VARIATION_PASSWORD||v==InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD||v==InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD))||(c==InputType.TYPE_CLASS_NUMBER&&v==InputType.TYPE_NUMBER_VARIATION_PASSWORD);mode=c==InputType.TYPE_CLASS_NUMBER||c==InputType.TYPE_CLASS_PHONE?Mode.NUM:sensitive?Mode.EN:lastLetters;auxiliaryReturn=lastLetters;}
+    @Override public void onStartInput(EditorInfo e,boolean restarting){super.onStartInput(e,restarting);selectionStart=e.initialSelStart;selectionEnd=e.initialSelEnd;resetPrediction();session++;stopSpeech();resetGif();closeHandwriting();closeTranslation();composing.setLength(0);int c=e.inputType&InputType.TYPE_MASK_CLASS;int v=e.inputType&InputType.TYPE_MASK_VARIATION;sensitive=(c==InputType.TYPE_CLASS_TEXT&&(v==InputType.TYPE_TEXT_VARIATION_PASSWORD||v==InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD||v==InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD))||(c==InputType.TYPE_CLASS_NUMBER&&v==InputType.TYPE_NUMBER_VARIATION_PASSWORD);restorePreferredLanguage();Mode preferred=preferredKeyboardMode();boolean numeric=c==InputType.TYPE_CLASS_NUMBER||c==InputType.TYPE_CLASS_PHONE;forcedEditorMode=numeric||sensitive;mode=numeric?Mode.NUM:sensitive?Mode.EN:preferred;auxiliaryReturn=forcedEditorMode?lastLetters:preferred;}
     @Override public void onUpdateSelection(int oldStart,int oldEnd,int newStart,int newEnd,int candidatesStart,int candidatesEnd){super.onUpdateSelection(oldStart,oldEnd,newStart,newEnd,candidatesStart,candidatesEnd);selectionStart=newStart;selectionEnd=newEnd;if(!predictionContext.isEmpty()&&(newStart!=newEnd||(predictionExpected>=0&&newStart!=predictionExpected&&(newStart!=oldStart||newEnd!=oldEnd)))){resetPrediction();}}
     @Override public void onStartInputView(EditorInfo e,boolean r){super.onStartInputView(e,r);imeWindowActive=true;build();setInputView(keyboardHost);if(smartPower())resumePowerVisuals();}
     @Override public void onFinishInputView(boolean f){imeWindowActive=false;resetPrediction();cancelResize();stopSpeech();resetGif();closeHandwriting();closeTranslation();if(smartPower())QwenVoice.requestIdleRelease();session++;super.onFinishInputView(f);}
@@ -141,7 +152,7 @@ public class RainbowIme extends InputMethodService {
     }
     void startResize(){
         if(sensitive){Toast.makeText(this,"請在一般文字欄調整鍵盤",Toast.LENGTH_SHORT).show();return;}
-        if(mode==Mode.MORE)switchMode(lastLetters);
+        if(mode==Mode.MORE)switchMode(primaryKeyboard(auxiliaryReturn)?auxiliaryReturn:preferredKeyboardMode());
         if(keyboardHost==null||resizing)return;
         resizeProfile=inner()?"Inner":"Outer";
         draftHeight=clamp(sizePref("height",pref.getInt("height",100)),55,155);
@@ -270,7 +281,24 @@ public class RainbowIme extends InputMethodService {
               if(!hint.isEmpty()){p.setTextAlign(Paint.Align.RIGHT);p.setTextSize(Math.min(dp(10),h*.24f));p.setAlpha(175);c.drawText(hint,w-dp(4),dp(3)-p.ascent(),p);p.setAlpha(255);p.setTextAlign(Paint.Align.CENTER);}
           }if(pref.getInt("speed",4)>0&&(!smartPower()||(rainbowBorderEnabled()&&pref.getBoolean("keys",true)))&&powerVisualsAllowed(this))postInvalidateDelayed(45);}
       @Override public boolean onTouchEvent(android.view.MotionEvent e){boolean b=super.onTouchEvent(e);invalidate();return b;}}
-    void switchMode(Mode m){if(sensitive&&(m==Mode.HAND||m==Mode.GIF))return;if(gifSearching&&(m==Mode.LANG||m==Mode.INTL||m==Mode.MORE||m==Mode.EMOJI||m==Mode.GIF))return;if(mode==Mode.ZH||mode==Mode.EN||mode==Mode.HAND||mode==Mode.INTL)auxiliaryReturn=mode;session++;stopSpeech();clearComposition();mode=m;if(!gifSearching&&(m==Mode.ZH||m==Mode.EN||m==Mode.INTL)){lastLetters=m;if(m==Mode.ZH)language=0;else if(m==Mode.EN)language=1;pref.edit().putInt("language",language).apply();}build();setInputView(keyboardHost);}
+    void switchMode(Mode m){
+        if(sensitive&&(m==Mode.HAND||m==Mode.GIF))return;
+        if(gifSearching&&(m==Mode.LANG||m==Mode.INTL||m==Mode.MORE||m==Mode.EMOJI||m==Mode.GIF))return;
+        if(primaryKeyboard(mode))auxiliaryReturn=mode;
+        session++;stopSpeech();clearComposition();mode=m;
+        if(!gifSearching&&primaryKeyboard(m)){
+            if(m!=Mode.HAND){
+                lastLetters=m;
+                if(m==Mode.ZH)language=0;else if(m==Mode.EN)language=1;
+            }
+            if(!forcedEditorMode&&!sensitive){
+                SharedPreferences.Editor edit=pref.edit().putString("lastPrimaryKeyboardMode",m.name());
+                if(m!=Mode.HAND)edit.putInt("language",language);
+                edit.apply();
+            }
+        }
+        build();setInputView(keyboardHost);
+    }
     void selectLanguage(int i){language=i;caps=false;switchMode(i==0?Mode.ZH:i==1?Mode.EN:Mode.INTL);}
     void toggleTranslation(){if(sensitive){Toast.makeText(this,"密碼欄不啟用翻譯",0).show();return;}session++;stopSpeech();clearComposition();if(translation==null)translation=new TranslationPanel(this);else closeTranslation();build();setInputView(keyboardHost);}
     void writeText(String s){resetPrediction();if(gifSearching){if(gifQuery.codePointCount(0,gifQuery.length())+s.codePointCount(0,s.length())<=50)gifQuery.append(s);updateGifQuery();return;}if(translation!=null&&!translation.editingMessage()){translation.append(s);return;}InputConnection ic=getCurrentInputConnection();if(ic!=null)ic.commitText(s,1);}
@@ -289,7 +317,7 @@ public class RainbowIme extends InputMethodService {
     void commit(String s){writeText(s);composing.setLength(0);refreshCandidates();}
     void openGif(){
         if(sensitive||translation!=null){Toast.makeText(this,"請先離開密碼欄或翻譯面板",0).show();return;}
-        gifReturn=mode==Mode.HAND||mode==Mode.EN||mode==Mode.ZH||mode==Mode.INTL?mode:lastLetters;
+        gifReturn=primaryKeyboard(mode)?mode:primaryKeyboard(auxiliaryReturn)?auxiliaryReturn:preferredKeyboardMode();
         gifQuery.setLength(0);switchMode(Mode.GIF);
     }
     void startGifSearch(){if(mode!=Mode.GIF)return;gifSearching=true;switchMode(Mode.ZH);}
