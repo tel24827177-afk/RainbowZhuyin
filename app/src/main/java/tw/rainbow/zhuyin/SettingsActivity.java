@@ -44,7 +44,7 @@ public class SettingsActivity extends Activity {
     @Override protected void onDestroy(){cancelQwenDownload.set(true);super.onDestroy();}
     @Override public void onCreate(Bundle b) { super.onCreate(b); p=getSharedPreferences("style",0);
         ScrollView scroll=new ScrollView(this); LinearLayout l=new LinearLayout(this); l.setOrientation(1); l.setPadding(24,24,24,24); scroll.addView(l); setContentView(scroll);
-        TextView title=new TextView(this); title.setText("七彩注音輸入法 V1.0 TEST41\n獨立鍵盤原型・繁體中文"); title.setTextSize(24); l.addView(title);
+        TextView title=new TextView(this); title.setText("七彩注音輸入法 V1.0 TEST42\n獨立鍵盤原型・繁體中文"); title.setTextSize(24); l.addView(title);
         button(l,"1. 啟用七彩注音輸入法",()->startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)));
         button(l,"2. 切換目前輸入法",()->((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showInputMethodPicker());
         toggle(l,"智慧省電（鍵盤隱藏／熄屏優化）","smartPower",true);

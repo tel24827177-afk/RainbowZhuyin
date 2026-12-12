@@ -7,7 +7,7 @@ import com.google.mlkit.nl.translate.*;
 import com.google.mlkit.common.model.DownloadConditions;
 import java.util.*;
 
-/** Only explicitly typed draft text is translated. No surrounding text or clipboard access. */
+/** Only typed or explicitly pasted draft text is translated. No surrounding text or background clipboard access. */
 final class TranslationPanel extends LinearLayout {
     final RainbowIme ime;
     final StringBuilder draft=new StringBuilder();
@@ -16,7 +16,7 @@ final class TranslationPanel extends LinearLayout {
     final HorizontalScrollView picker;
     final LinearLayout choices;
     int fromIndex,toIndex; boolean choosingSource;
-    final Button insert, editTarget, translateButton;
+    final Button insert, editTarget, translateButton, copyResult;
     private boolean messageEditing=false;
     final int buttonScale, availableDp;
     final List<String> codes=new ArrayList<>();
@@ -39,11 +39,42 @@ final class TranslationPanel extends LinearLayout {
         source.setContentDescription("原文語言");target.setContentDescription("譯文語言");
         picker=new HorizontalScrollView(ime);picker.setHorizontalScrollBarEnabled(true);choices=ime.row();picker.addView(choices,new android.widget.FrameLayout.LayoutParams(-2,-1));addView(picker,new LayoutParams(-1,ime.dp(buttonHeight(44))));picker.setVisibility(GONE);
         LinearLayout draftRow=ime.row();addView(draftRow,new LayoutParams(-1,ime.dp(buttonHeight(44))));
-        input=new TextView(ime);input.setTextColor(ime.panelTextColor());input.setTextSize(scaledText(14));input.setIncludeFontPadding(false);input.setGravity(Gravity.CENTER_VERTICAL);input.setSingleLine(true);input.setEllipsize(android.text.TextUtils.TruncateAt.START);input.setPadding(ime.dp(8),0,ime.dp(4),0);input.setText("在這裡輸入要翻譯的內容");android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(ime.keyFill());bg.setCornerRadius(ime.dp(16));bg.setStroke(ime.dp(1),0xff36a3d0);input.setTextColor(ime.readable(ime.keyFill()));input.setBackground(bg);input.setOnClickListener(v->setMessageEditing(false));input.setContentDescription("翻譯原文，點一下切換至原文編輯");draftRow.addView(input,new LayoutParams(0,-1,1));buttonWeighted(draftRow,"清除",()->{setMessageEditing(false);ime.clearComposition();ime.refreshCandidates();draft.setLength(0);changed();},66);
+        input=new TextView(ime);input.setTextColor(ime.panelTextColor());input.setTextSize(scaledText(14));input.setIncludeFontPadding(false);input.setGravity(Gravity.CENTER_VERTICAL);input.setSingleLine(true);input.setEllipsize(android.text.TextUtils.TruncateAt.START);input.setPadding(ime.dp(8),0,ime.dp(4),0);input.setText("在這裡輸入要翻譯的內容");android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(ime.keyFill());bg.setCornerRadius(ime.dp(16));bg.setStroke(ime.dp(1),0xff36a3d0);input.setTextColor(ime.readable(ime.keyFill()));input.setBackground(bg);input.setOnClickListener(v->setMessageEditing(false));input.setContentDescription("翻譯原文，點一下切換至原文編輯，長按複製原文");input.setOnLongClickListener(v->{copyText(draft.toString(),"原文");return true;});draftRow.addView(input,new LayoutParams(0,-1,1));Button paste=buttonWeighted(draftRow,"貼上",()->pasteText(false),66);paste.setContentDescription("貼上剪貼簿文字至原文末端，長按取代原文");paste.setOnLongClickListener(v->{pasteText(true);return true;});buttonWeighted(draftRow,"清除",()->{setMessageEditing(false);ime.clearComposition();ime.refreshCandidates();draft.setLength(0);changed();},66);
         LinearLayout resultRow=ime.row();addView(resultRow,new LayoutParams(-1,ime.dp(Math.max(36,buttonHeight(46)))));
-        output=new TextView(ime);output.setTextColor(ime.panelTextColor());output.setTextSize(scaledText(13));output.setIncludeFontPadding(false);output.setGravity(Gravity.CENTER_VERTICAL);output.setMaxLines(2);output.setEllipsize(android.text.TextUtils.TruncateAt.END);output.setText("譯文預覽");resultRow.addView(output,new LayoutParams(0,-1,1));translateButton=buttonWeighted(resultRow,"翻譯",()->translate(true),66);insert=buttonWeighted(resultRow,"插入",()->send(),66);insert.setEnabled(false);
+        output=new TextView(ime);output.setTextColor(ime.panelTextColor());output.setTextSize(scaledText(13));output.setIncludeFontPadding(false);output.setGravity(Gravity.CENTER_VERTICAL);output.setMaxLines(2);output.setEllipsize(android.text.TextUtils.TruncateAt.END);output.setText("譯文預覽");output.setContentDescription("譯文預覽，長按複製完整譯文");output.setOnLongClickListener(v->{copyText(result,"譯文");return true;});resultRow.addView(output,new LayoutParams(0,-1,1));translateButton=buttonWeighted(resultRow,"翻譯",()->translate(true),66);copyResult=buttonWeighted(resultRow,"複製",()->copyText(result,"譯文"),66);copyResult.setContentDescription("複製完整譯文");copyResult.setEnabled(false);insert=buttonWeighted(resultRow,"插入",()->send(),66);insert.setEnabled(false);
         LinearLayout footer=ime.row();addView(footer,new LayoutParams(-1,ime.dp(Math.max(30,buttonHeight(38)))));status=new TextView(ime);status.setTextColor(ime.panelTextColor());status.setTextSize(scaledText(11));status.setIncludeFontPadding(false);status.setMaxLines(2);status.setGravity(Gravity.CENTER_VERTICAL);footer.addView(status,new LayoutParams(0,-1,1));editTarget=buttonWeighted(footer,"原文編輯",()->setMessageEditing(!messageEditing),110);
         updatePair();updateEditTarget();
+    }
+    // TEST42: explicit clipboard actions only, no listeners or automatic reads.
+    boolean clipboardAllowed(){return !disposed&&ime.translation==this&&!ime.sensitive&&ime.isInputViewShown()&&isShown()&&screenOn();}
+    boolean screenOn(){android.os.PowerManager pm=(android.os.PowerManager)ime.getSystemService(android.content.Context.POWER_SERVICE);return pm!=null&&pm.isInteractive();}
+    android.content.ClipboardManager clipboard(){return (android.content.ClipboardManager)ime.getSystemService(android.content.Context.CLIPBOARD_SERVICE);}
+    void pasteText(boolean replace){
+        if(!clipboardAllowed())return;
+        String text;
+        try{
+            android.content.ClipboardManager manager=clipboard();
+            android.content.ClipData clip=manager==null?null:manager.getPrimaryClip();
+            if(clip==null||clip.getItemCount()==0){status.setText("剪貼簿沒有文字");return;}
+            CharSequence value=clip.getItemAt(0).getText();
+            if(value==null||value.length()==0){status.setText("請先複製純文字");return;}
+            text=value.toString();
+        }catch(RuntimeException e){status.setText("無法讀取剪貼簿，請重新複製");return;}
+        if((long)(replace?0:draft.length())+text.length()>1000){status.setText("原文上限 1000 字元，未變更原文");return;}
+        if(!clipboardAllowed())return;
+        ime.stopSpeech();setMessageEditing(false);ime.clearComposition();ime.refreshCandidates();
+        if(replace)draft.setLength(0);
+        draft.append(text);changed(); // Existing automatic translation and model checks.
+    }
+    void copyText(String text,String label){
+        if(!clipboardAllowed())return;
+        if(text==null||text.isEmpty()){status.setText(label+"沒有可複製的文字");return;}
+        try{
+            android.content.ClipboardManager manager=clipboard();
+            if(manager==null){status.setText("剪貼簿無法使用");return;}
+            manager.setPrimaryClip(android.content.ClipData.newPlainText(label,text));
+            status.setText("已複製"+label+"，可到其他 APP 貼上");
+        }catch(RuntimeException e){status.setText("複製失敗，請重試");}
     }
     boolean editingMessage(){return messageEditing;}
     void setMessageEditing(boolean value){if(disposed)return;if(messageEditing!=value){ime.stopSpeech();ime.clearComposition();ime.refreshCandidates();messageEditing=value;}updateEditTarget();}
@@ -86,17 +117,17 @@ final class TranslationPanel extends LinearLayout {
     void backspace(){if(disposed||messageEditing)return;if(draft.length()>0){int i=draft.offsetByCodePoints(draft.length(),-1);draft.delete(i,draft.length());changed();}}
     void closeClient(){if(client!=null){client.close();client=null;}}
     void resetModelRequest(){modelGeneration++;modelBusy=false;modelStatus="";if(modelTimeout!=null){previewHandler.removeCallbacks(modelTimeout);modelTimeout=null;}}
-    void changed(){previewHandler.removeCallbacks(previewTask);revision++;closeClient();result="";insert.setEnabled(false);input.setText(draft.length()==0?"在這裡輸入要翻譯的內容":draft.toString());output.setText("譯文預覽");translateButton.setText(draft.length()==0?"下載":"翻譯");status.setText(modelBusy?modelStatus:"Google 翻譯｜可先下載語言模型");if(draft.length()>0&&!modelBusy)previewHandler.postDelayed(previewTask,850);}
+    void changed(){previewHandler.removeCallbacks(previewTask);revision++;closeClient();result="";insert.setEnabled(false);copyResult.setEnabled(false);input.setText(draft.length()==0?"在這裡輸入要翻譯的內容":draft.toString());output.setText("譯文預覽");translateButton.setText(draft.length()==0?"下載":"翻譯");status.setText(modelBusy?modelStatus:"Google 翻譯｜可先下載語言模型");if(draft.length()>0&&!modelBusy)previewHandler.postDelayed(previewTask,850);}
     boolean active(int token){return !disposed && ime.translation==this && !ime.sensitive && token==revision && ime.isInputViewShown();}
     boolean modelActive(int id){return !disposed&&ime.translation==this&&!ime.sensitive&&id==modelGeneration;}
     void translate(){translate(true);}
-    void translate(boolean allowDownload){previewHandler.removeCallbacks(previewTask);if(disposed||ime.sensitive||!ime.isInputViewShown())return;if(modelBusy){status.setText(modelStatus);return;}if(allowDownload){startModels();return;}if(draft.length()==0)return;closeClient();result="";insert.setEnabled(false);output.setText("譯文：");final int token=++revision;final String text=draft.toString(),from=codes.get(fromIndex),to=codes.get(toIndex);if(from.equals(to)){complete(text,token);return;}try{final com.google.mlkit.common.model.RemoteModelManager manager=com.google.mlkit.common.model.RemoteModelManager.getInstance();downloaded(manager,from).addOnSuccessListener(a->{if(!active(token))return;downloaded(manager,to).addOnSuccessListener(b->{if(!active(token))return;if(a&&b){try{Translator task=Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(from).setTargetLanguage(to).build());client=task;runTranslation(task,text,token);}catch(RuntimeException e){failed(token,e);}}else status.setText("請按翻譯下載語言模型");}).addOnFailureListener(e->failed(token,e));}).addOnFailureListener(e->failed(token,e));}catch(RuntimeException e){failed(token,e);}}
-    void startModels(){previewHandler.removeCallbacks(previewTask);revision++;closeClient();result="";insert.setEnabled(false);output.setText("譯文預覽");resetModelRequest();final int id=modelGeneration;String from=codes.get(fromIndex),to=codes.get(toIndex);if(from.equals(to)){if(draft.length()>0)complete(draft.toString(),revision);else status.setText("相同語言不需下載");return;}ArrayList<String> needed=new ArrayList<>();if(!from.equals("en"))needed.add(from);if(!to.equals("en")&&!needed.contains(to))needed.add(to);modelBusy=true;modelStatus="正在檢查語言模型…";status.setText(modelStatus);try{ensureModel(com.google.mlkit.common.model.RemoteModelManager.getInstance(),needed,0,id);}catch(RuntimeException e){modelFailed(id,e);}}
+    void translate(boolean allowDownload){previewHandler.removeCallbacks(previewTask);if(disposed||ime.sensitive||!ime.isInputViewShown())return;if(modelBusy){status.setText(modelStatus);return;}if(allowDownload){startModels();return;}if(draft.length()==0)return;closeClient();result="";insert.setEnabled(false);copyResult.setEnabled(false);output.setText("譯文：");final int token=++revision;final String text=draft.toString(),from=codes.get(fromIndex),to=codes.get(toIndex);if(from.equals(to)){complete(text,token);return;}try{final com.google.mlkit.common.model.RemoteModelManager manager=com.google.mlkit.common.model.RemoteModelManager.getInstance();downloaded(manager,from).addOnSuccessListener(a->{if(!active(token))return;downloaded(manager,to).addOnSuccessListener(b->{if(!active(token))return;if(a&&b){try{Translator task=Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(from).setTargetLanguage(to).build());client=task;runTranslation(task,text,token);}catch(RuntimeException e){failed(token,e);}}else status.setText("請按翻譯下載語言模型");}).addOnFailureListener(e->failed(token,e));}).addOnFailureListener(e->failed(token,e));}catch(RuntimeException e){failed(token,e);}}
+    void startModels(){previewHandler.removeCallbacks(previewTask);revision++;closeClient();result="";insert.setEnabled(false);copyResult.setEnabled(false);output.setText("譯文預覽");resetModelRequest();final int id=modelGeneration;String from=codes.get(fromIndex),to=codes.get(toIndex);if(from.equals(to)){if(draft.length()>0)complete(draft.toString(),revision);else status.setText("相同語言不需下載");return;}ArrayList<String> needed=new ArrayList<>();if(!from.equals("en"))needed.add(from);if(!to.equals("en")&&!needed.contains(to))needed.add(to);modelBusy=true;modelStatus="正在檢查語言模型…";status.setText(modelStatus);try{ensureModel(com.google.mlkit.common.model.RemoteModelManager.getInstance(),needed,0,id);}catch(RuntimeException e){modelFailed(id,e);}}
     void ensureModel(com.google.mlkit.common.model.RemoteModelManager manager,List<String> needed,int i,int id){if(!modelActive(id))return;if(i>=needed.size()){resetModelRequest();status.setText("語言模型已就緒");if(draft.length()>0)translate(false);return;}String code=needed.get(i);String step="（"+(i+1)+"/"+needed.size()+"）"+label(code);modelStatus="檢查"+step+"模型…";status.setText(modelStatus);if(modelTimeout!=null)previewHandler.removeCallbacks(modelTimeout);modelTimeout=()->{if(modelActive(id)){resetModelRequest();status.setText(step+" 等待逾時，可按翻譯／下載重試或改用 Wi-Fi；系統下載可能仍在進行");}};previewHandler.postDelayed(modelTimeout,90000);try{TranslateRemoteModel model=new TranslateRemoteModel.Builder(code).build();manager.isModelDownloaded(model).addOnSuccessListener(found->{if(!modelActive(id))return;if(found){ensureModel(manager,needed,i+1,id);return;}modelStatus="正在下載"+step+"（支援行動網路）…";status.setText(modelStatus);try{manager.download(model,new DownloadConditions.Builder().build()).addOnSuccessListener(v->{if(modelActive(id))ensureModel(manager,needed,i+1,id);}).addOnFailureListener(e->modelFailed(id,e));}catch(RuntimeException e){modelFailed(id,e);}}).addOnFailureListener(e->modelFailed(id,e));}catch(RuntimeException e){modelFailed(id,e);}}
     void modelFailed(int id,Exception e){if(!modelActive(id))return;String phase=modelStatus;resetModelRequest();String code=e instanceof com.google.mlkit.common.MlKitException?"（代碼 "+((com.google.mlkit.common.MlKitException)e).getErrorCode()+"）":"（"+e.getClass().getSimpleName()+"）";status.setText(phase+"失敗"+code+"，請重試或切換 Wi-Fi");}
     com.google.android.gms.tasks.Task<Boolean> downloaded(com.google.mlkit.common.model.RemoteModelManager manager,String code){return code.equals("en")?com.google.android.gms.tasks.Tasks.forResult(true):manager.isModelDownloaded(new TranslateRemoteModel.Builder(code).build());}
     void runTranslation(Translator task,String text,int token){if(!active(token))return;status.setText("Google 裝置端翻譯中…");task.translate(text).addOnSuccessListener(s->complete(s,token)).addOnFailureListener(e->failed(token,e));}
-    void complete(String s,int token){if(!active(token))return;result=s;output.setText("譯文："+s);status.setText("翻譯技術由 Google 提供｜按插入確認");insert.setEnabled(!s.isEmpty());closeClient();}
+    void complete(String s,int token){if(!active(token))return;result=s;output.setText("譯文："+s);status.setText("翻譯技術由 Google 提供｜可複製或插入");insert.setEnabled(!s.isEmpty());copyResult.setEnabled(!s.isEmpty());closeClient();}
     void failed(int token,Exception e){if(!active(token))return;String code=e instanceof com.google.mlkit.common.MlKitException?("（代碼 "+((com.google.mlkit.common.MlKitException)e).getErrorCode()+"）"):"";status.setText("翻譯失敗"+code+"，請確認網路及模型");closeClient();}
     void send(){if(disposed||ime.sensitive||result.isEmpty()||!ime.isInputViewShown())return;InputConnection ic=ime.getCurrentInputConnection();if(ic!=null&&ic.commitText(result,1)){draft.setLength(0);changed();setMessageEditing(true);}}
     void dispose(){resetModelRequest();previewHandler.removeCallbacksAndMessages(null);disposed=true;revision++;closeClient();draft.setLength(0);result="";}
