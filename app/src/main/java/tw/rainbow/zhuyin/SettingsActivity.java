@@ -56,7 +56,7 @@ public class SettingsActivity extends Activity {
         toggle(l,"英文鍵盤頂部數字列（1–0）","englishNumberRow",true);
         button(l,"🎨 鍵盤主題／相簿照片背景",()->startActivity(new Intent(this,ThemeActivity.class)));
         TextView themeNote=new TextView(this);themeNote.setText("下方配色可直接修改目前螢幕的主題，不會刪除照片或收藏。選擇黑色／白色／自訂顏色可切回原本主題；關閉獨立背景可恢復主題照片或漸層。");l.addView(themeNote);
-        chooseTheme(l); toggle(l,"獨立自訂整片鍵盤背景（不改按鍵底色）","overrideBackground",false); toggle(l,"七彩邊框（關閉使用自訂固定色）","rainbowBorder",true); button(l,"按鍵邊框・七彩流動設定",this::borderDialog); toggle(l,"七彩文字","rainbowText",true); button(l,"七彩漸層流動模式・即時預覽",this::fontDialog); toggle(l,"使用自訂固定文字色","fixedText",false); color(l,"自訂鍵盤底色","customBackground",0xff202b40); color(l,"自訂按鍵底色","customKey",0xff34445a); color(l,"自訂固定邊框色","customBorder",0xff00e5ff); color(l,"自訂固定文字色","customText",0xffffffff);
+        chooseTheme(l); toggle(l,"獨立自訂整片鍵盤背景（不改按鍵底色）","overrideBackground",false); toggle(l,"七彩邊框（關閉使用自訂固定色）","rainbowBorder",true); button(l,"按鍵邊框・七彩流動設定",this::borderDialog); toggle(l,"主題文字使用七彩","rainbowText",true); button(l,"按鍵字體・漸層與粗細",this::fontDialog); toggle(l,"使用自訂固定文字色","fixedText",false); color(l,"自訂鍵盤底色","customBackground",0xff202b40); color(l,"自訂按鍵底色","customKey",0xff34445a); color(l,"自訂固定邊框色","customBorder",0xff00e5ff); color(l,"自訂固定文字色","customText",0xffffffff);
         TextView tips=new TextView(this);tips.setText("配色及尺寸設定於重新叫出鍵盤時套用。白色主題建議關閉七彩文字；開啟獨立自訂整片鍵盤背景即可保留現有按鍵皮膚，單獨更換整片底色。自訂按鍵色可直接使用；固定文字色與七彩文字互斥。⋯ → 調整大小：拖曳四邊及中央移動鍵，重設或完成；內外螢幕分開儲存。原有高度及寬度滑桿仍可使用。⋯ 也提供游標、全選、快速標點；表情頁可切換六類 Unicode 表情／顏文字。");l.addView(tips);
         seek(l,"內螢幕手寫區高度（%）","handHeightInner",80,200,p.getInt("handHeight",130)); seek(l,"外螢幕手寫區高度（%）","handHeightOuter",80,175,p.getInt("handHeight",130)); toggle(l,"中文連貫字／詞語聯想（注音及手寫）","chinesePrediction",true); toggle(l,"連續多字手寫（選字後才清除筆跡）","handContinuous",false); toggle(l,"手寫辨識成功後自動清除筆跡（保留候選字）","handAutoClear",true); seek(l,"停筆後自動辨識時間（毫秒）","handIdle",400,1800,800); seek(l,"手寫區外框粗細（dp）","handBorder",1,10,4); toggle(l,"七彩手寫筆跡","inkRainbow",true); seek(l,"手寫筆跡粗細","inkWidth",2,12,5); seek(l,"手寫固定色相","inkHue",0,359,180);
         TextView intl=new TextView(this);intl.setText("國際鍵盤：點地球切換 12 種語言。變音鍵提供額外字元；日韓尚未整合完整組字／轉換引擎。Google 翻譯：在鍵盤按翻譯，選原文與譯文語言，在鍵盤上方小型翻譯欄輸入草稿，停頓後自動預覽，按插入譯文才寫入聊天框。插入後自動切至訊息編輯；點原文框或編輯切換鈕可回到原文，退格與長按刪除只作用在目前編輯目標。首次下載模型需網路，中文模型不區分繁簡。草稿不保存，不讀取聊天紀錄或剪貼簿。\n翻譯技術由 Google 提供。");l.addView(intl);translationUpdates(l);
@@ -113,7 +113,7 @@ public class SettingsActivity extends Activity {
         for(int i=0;i<options.length;i++){
             RadioButton b=new RadioButton(this);
             b.setText(options[i]);
-            b.setChecked(i==p.getInt(key,0));
+            b.setChecked(i==p.getInt(key,key.equals("borderMode")?1:key.equals("fontMode")?new KeyFont(p).mode:0));
             final int value=i;
             b.setOnClickListener(v->p.edit().putInt(key,value).apply());
             group.addView(b);
@@ -122,6 +122,17 @@ public class SettingsActivity extends Activity {
     }
 
     String versionLabel(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "";}}
+    void gradientControls(LinearLayout panel,String prefix,String title){
+        fontChoice(panel,prefix+"Mode",KeyFont.MODES);
+        seek(panel,title+"流動速度（0 靜止）",prefix+"Speed",0,10,4);
+        fontChoice(panel,prefix+"Direction",KeyFont.DIRECTIONS);
+        seek(panel,title+"不透明度（%）",prefix+"Opacity",0,100,100);
+        for(int i=0;i<KeyFont.RAINBOW.length;i++)
+            color(panel,title+"七彩色盤 "+(i+1),prefix+"Rainbow"+i,KeyFont.RAINBOW[i]);
+        for(int i=0;i<3;i++)
+            color(panel,title+"單色／三色色盤 "+(i+1),prefix+"Color"+i,KeyFont.DEFAULTS[i]);
+    }
+
     void borderDialog(){
         ScrollView scroll=new ScrollView(this);
         LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(32,20,32,20);scroll.addView(panel);
@@ -131,20 +142,16 @@ public class SettingsActivity extends Activity {
             BorderSample(){super(SettingsActivity.this);setBackgroundColor(0xff222938);onSharedPreferenceChanged(p,"");}
             public void onSharedPreferenceChanged(SharedPreferences prefs,String key){KeyFont f=new KeyFont(p);font=p.getBoolean("borderFollowFont",false)&&f.mode!=0?f:new KeyFont(p,"border",1);invalidate();}
             protected void onDraw(android.graphics.Canvas c){float w=getWidth()/3f,h=getHeight(),d=getResources().getDisplayMetrics().density;
-                int dir=p.getInt("borderDirection",0);if(dir<4)dir=font.direction;
+                int dir=p.getInt("borderDirection",0);
                 for(int j=0;j<3;j++){c.save();c.translate(j*w,0);paint.setShader(null);paint.setColor(0xff343a40);paint.setStyle(android.graphics.Paint.Style.FILL);
                     android.graphics.RectF r=new android.graphics.RectF(5*d,5*d,w-5*d,h-5*d);c.drawRoundRect(r,8*d,8*d,paint);
-                    paint.setColor(0xff00e5ff);paint.setStyle(android.graphics.Paint.Style.STROKE);paint.setStrokeWidth(p.getInt("width",2)*d);font.applyBorder(paint,w/2,h/2,w,h,dir);c.drawRoundRect(r,8*d,8*d,paint);
+                    paint.setColor(0xff00e5ff);paint.setStyle(android.graphics.Paint.Style.STROKE);paint.setStrokeWidth(p.getInt("width",2)*d);font.apply(paint,w/2,h/2,w,h,dir);c.drawRoundRect(r,8*d,8*d,paint);
                     paint.setShader(null);paint.setColor(-1);paint.setStyle(android.graphics.Paint.Style.FILL);paint.setTextAlign(android.graphics.Paint.Align.CENTER);paint.setTextSize(22*d);c.drawText(new String[]{"ㄅ","ㄆ","空白"}[j],w/2,h/2-(paint.ascent()+paint.descent())/2,paint);c.restore();}
-                if(font.moving()&&isShown())postInvalidateDelayed(45);}
+                if(font.moving()&&isShown())postInvalidateOnAnimation();}
         }
         BorderSample sample=new BorderSample();panel.addView(sample,-1,Math.round(76*getResources().getDisplayMetrics().density));
-        toggle(panel,"跟隨字體漸層設定（旋轉方向仍可獨立選擇）","borderFollowFont",false);
-        fontChoice(panel,"borderMode",KeyFont.MODES);
-        for(int j=0;j<3;j++)color(panel,"邊框色盤 "+(j+1),"borderColor"+j,KeyFont.DEFAULTS[j]);
-        seek(panel,"邊框流動速度","borderSpeed",0,10,4);
-        fontChoice(panel,"borderDirection",KeyFont.BORDER_DIRECTIONS);
-        seek(panel,"邊框不透明度（%）","borderOpacity",0,100,100);
+        toggle(panel,"跟隨字體漸層設定（方向仍可獨立選擇）","borderFollowFont",false);
+        gradientControls(panel,"border","邊框");
         seek(panel,"按鍵邊框粗細","width",1,8,2);
         android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("按鍵邊框七彩流動").setView(scroll).setPositiveButton("完成",null).create();p.registerOnSharedPreferenceChangeListener(sample);dialog.setOnDismissListener(d->p.unregisterOnSharedPreferenceChangeListener(sample));dialog.show();
     }
@@ -170,7 +177,7 @@ public class SettingsActivity extends Activity {
                 font.apply(paint,x,y,paint.measureText(text),paint.getTextSize());
                 canvas.drawText(text,x,y-(paint.ascent()+paint.descent())/2,paint);
                 paint.setShader(null);
-                if(font.moving() && isShown())postInvalidateDelayed(45);
+                if(font.moving() && isShown())postInvalidateOnAnimation();
             }
         }
         Sample sample=new Sample();
@@ -184,11 +191,7 @@ public class SettingsActivity extends Activity {
         TextView tips=new TextView(this);
         tips.setText("自動儲存，重新叫出鍵盤後套用。沿用主題時以白字示範粗細與透明度。其他模式優先於主題文字色。");
         panel.addView(tips);
-        fontChoice(panel,"fontMode",KeyFont.MODES);
-        for(int i=0;i<3;i++) color(panel,"色盤 "+(i+1),"fontColor"+i,KeyFont.DEFAULTS[i]);
-        seek(panel,"字體流動速度（0 靜止）","fontSpeed",0,10,4);
-        fontChoice(panel,"fontDirection",KeyFont.DIRECTIONS);
-        seek(panel,"文字不透明度（%）","fontOpacity",0,100,100);
+        gradientControls(panel,"font","字體");
         seek(panel,"字體粗細（標準 400）","fontWeight",100,900,400);
         android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
             .setTitle("按鍵字體與漸層").setView(box).setPositiveButton("完成",null).create();
