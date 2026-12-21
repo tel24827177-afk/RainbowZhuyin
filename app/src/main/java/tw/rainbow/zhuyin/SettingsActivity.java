@@ -44,13 +44,13 @@ public class SettingsActivity extends Activity {
     @Override protected void onDestroy(){cancelQwenDownload.set(true);super.onDestroy();}
     @Override public void onCreate(Bundle b) { super.onCreate(b); p=getSharedPreferences("style",0);
         ScrollView scroll=new ScrollView(this); LinearLayout l=new LinearLayout(this); l.setOrientation(1); l.setPadding(24,24,24,24); scroll.addView(l); setContentView(scroll);
-        TextView title=new TextView(this); title.setText("Fold8 Ultr七彩高級注音鍵盤 TEST43\n獨立鍵盤原型・繁體中文"); title.setTextSize(24); l.addView(title);
+        TextView title=new TextView(this); title.setText("Fold8 Ultr七彩高級注音鍵盤 "+versionLabel()+"\n獨立鍵盤原型・繁體中文"); title.setTextSize(24); l.addView(title);
         button(l,"1. 啟用七彩注音輸入法",()->startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)));
         button(l,"2. 切換目前輸入法",()->((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showInputMethodPicker());
         toggle(l,"智慧省電（鍵盤隱藏／熄屏優化）","smartPower",true);
         TextView powerNote=new TextView(this);powerNote.setText("獨立於手機省電模式。隱藏鍵盤或熄屏時停止不必要的七彩動畫與 GIF 播放；固定配色不持續重繪，GIF 僅播放可見圖片。離開鍵盤時提前釋放閒置 AI 語音模型記憶體，不刪除模型；亮屏動畫速度、辨識設定與每7天翻譯模型更新維持原樣。重新叫出鍵盤後套用。");l.addView(powerNote);
         toggle(l,"整體七彩外框","outer",true); toggle(l,"個別按鍵七彩外框","keys",true); toggle(l,"按鍵音效","sound",false); seek(l,"音效音量（受系統音效設定影響）","soundVolume",0,100,60); toggle(l,"按鍵震動","vibration",false); seek(l,"震動時間（毫秒）","vibrationMs",5,60,18); seek(l,"震動強度（硬體支援時）","vibrationStrength",1,100,50);
-        seek(l,"線條寬度","width",1,7,2); seek(l,"流動速度（0 為靜止）","speed",0,10,4); seek(l,"亮度","brightness",30,100,100); seek(l,"內螢幕鍵盤高度（%）","heightInner",55,155,p.getInt("height",100)); seek(l,"外螢幕鍵盤高度（%）","heightOuter",55,155,p.getInt("height",100)); seek(l,"內螢幕鍵盤寬度（%）","areaWidthInner",60,100,p.getInt("keyAreaWidth",100)); seek(l,"外螢幕鍵盤寬度（%）","areaWidthOuter",60,100,p.getInt("keyAreaWidth",100)); seek(l,"內螢幕底部留白（dp）","bottomSpaceInner",0,35,3); seek(l,"外螢幕底部留白（dp）","bottomSpaceOuter",0,35,3); seek(l,"退格長按啟動時間（毫秒）","repeatDelay",200,650,350); seek(l,"退格連續刪除間隔（毫秒）","repeatInterval",35,150,65); seek(l,"按鍵間距（dp）","keyGap",1,5,2); seek(l,"按鍵文字大小（%）","fontScale",70,150,100);
+        seek(l,"整體外框／舊主題流動速度","speed",0,10,4); seek(l,"亮度","brightness",30,100,100); seek(l,"內螢幕鍵盤高度（%）","heightInner",55,155,p.getInt("height",100)); seek(l,"外螢幕鍵盤高度（%）","heightOuter",55,155,p.getInt("height",100)); seek(l,"內螢幕鍵盤寬度（%）","areaWidthInner",60,100,p.getInt("keyAreaWidth",100)); seek(l,"外螢幕鍵盤寬度（%）","areaWidthOuter",60,100,p.getInt("keyAreaWidth",100)); seek(l,"內螢幕底部留白（dp）","bottomSpaceInner",0,35,3); seek(l,"外螢幕底部留白（dp）","bottomSpaceOuter",0,35,3); seek(l,"退格長按啟動時間（毫秒）","repeatDelay",200,650,350); seek(l,"退格連續刪除間隔（毫秒）","repeatInterval",35,150,65); seek(l,"按鍵間距（dp）","keyGap",1,5,2); seek(l,"按鍵文字大小（%）","fontScale",70,150,100);
         toggle(l,"記憶上次使用的鍵盤模式（跨 APP）","rememberKeyboardMode",true);
         TextView rememberInfo=new TextView(this);rememberInfo.setText("記憶手寫、注音、英文及其他語言鍵盤；切換 APP 或重啟手機後恢復。數字、符號、表情、GIF 等暫時頁面不覆蓋記憶；特殊數字／電話／密碼欄仍使用原有相容布局。關閉後依原本語言設定開啟鍵盤。");l.addView(rememberInfo);
         toggle(l,"英文鍵盤頂部數字列（1–0）","englishNumberRow",true);
@@ -121,17 +121,32 @@ public class SettingsActivity extends Activity {
         panel.addView(group);
     }
 
+    String versionLabel(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "";}}
     void borderDialog(){
         ScrollView scroll=new ScrollView(this);
         LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(32,20,32,20);scroll.addView(panel);
-        toggle(panel,"跟隨字體漸層設定","borderFollowFont",false);
+        class BorderSample extends android.view.View implements SharedPreferences.OnSharedPreferenceChangeListener {
+            final android.graphics.Paint paint=new android.graphics.Paint(3);
+            KeyFont font;
+            BorderSample(){super(SettingsActivity.this);setBackgroundColor(0xff222938);onSharedPreferenceChanged(p,"");}
+            public void onSharedPreferenceChanged(SharedPreferences prefs,String key){KeyFont f=new KeyFont(p);font=p.getBoolean("borderFollowFont",false)&&f.mode!=0?f:new KeyFont(p,"border",1);invalidate();}
+            protected void onDraw(android.graphics.Canvas c){float w=getWidth()/3f,h=getHeight(),d=getResources().getDisplayMetrics().density;
+                int dir=p.getInt("borderDirection",0);if(dir<4)dir=font.direction;
+                for(int j=0;j<3;j++){c.save();c.translate(j*w,0);paint.setShader(null);paint.setColor(0xff343a40);paint.setStyle(android.graphics.Paint.Style.FILL);
+                    android.graphics.RectF r=new android.graphics.RectF(5*d,5*d,w-5*d,h-5*d);c.drawRoundRect(r,8*d,8*d,paint);
+                    paint.setColor(0xff00e5ff);paint.setStyle(android.graphics.Paint.Style.STROKE);paint.setStrokeWidth(p.getInt("width",2)*d);font.applyBorder(paint,w/2,h/2,w,h,dir);c.drawRoundRect(r,8*d,8*d,paint);
+                    paint.setShader(null);paint.setColor(-1);paint.setStyle(android.graphics.Paint.Style.FILL);paint.setTextAlign(android.graphics.Paint.Align.CENTER);paint.setTextSize(22*d);c.drawText(new String[]{"ㄅ","ㄆ","空白"}[j],w/2,h/2-(paint.ascent()+paint.descent())/2,paint);c.restore();}
+                if(font.moving()&&isShown())postInvalidateDelayed(45);}
+        }
+        BorderSample sample=new BorderSample();panel.addView(sample,-1,Math.round(76*getResources().getDisplayMetrics().density));
+        toggle(panel,"跟隨字體漸層設定（旋轉方向仍可獨立選擇）","borderFollowFont",false);
         fontChoice(panel,"borderMode",KeyFont.MODES);
         for(int j=0;j<3;j++)color(panel,"邊框色盤 "+(j+1),"borderColor"+j,KeyFont.DEFAULTS[j]);
         seek(panel,"邊框流動速度","borderSpeed",0,10,4);
-        fontChoice(panel,"borderDirection",KeyFont.DIRECTIONS);
+        fontChoice(panel,"borderDirection",KeyFont.BORDER_DIRECTIONS);
         seek(panel,"邊框不透明度（%）","borderOpacity",0,100,100);
         seek(panel,"按鍵邊框粗細","width",1,8,2);
-        new android.app.AlertDialog.Builder(this).setTitle("按鍵邊框七彩流動").setView(scroll).setPositiveButton("完成",null).show();
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("按鍵邊框七彩流動").setView(scroll).setPositiveButton("完成",null).create();p.registerOnSharedPreferenceChangeListener(sample);dialog.setOnDismissListener(d->p.unregisterOnSharedPreferenceChangeListener(sample));dialog.show();
     }
     void fontDialog(){
         LinearLayout box=new LinearLayout(this);
