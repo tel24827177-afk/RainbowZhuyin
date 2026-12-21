@@ -44,7 +44,8 @@ public class SettingsActivity extends Activity {
     @Override protected void onDestroy(){cancelQwenDownload.set(true);super.onDestroy();}
     @Override public void onCreate(Bundle b) { super.onCreate(b); p=getSharedPreferences("style",0);
         ScrollView scroll=new ScrollView(this); LinearLayout l=new LinearLayout(this); l.setOrientation(1); l.setPadding(24,24,24,24); scroll.addView(l); setContentView(scroll);
-        TextView title=new TextView(this); title.setText("七彩注音輸入法 V1.0 TEST42\n獨立鍵盤原型・繁體中文"); title.setTextSize(24); l.addView(title);
+        TextView title=new TextView(this); title.setText("Fold8 Ultr七彩高級注音鍵盤 TEST43\n獨立鍵盤原型・繁體中文"); title.setTextSize(24); l.addView(title);
+        button(l,"按鍵字體・七彩漸層與即時預覽",this::fontDialog);
         button(l,"1. 啟用七彩注音輸入法",()->startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)));
         button(l,"2. 切換目前輸入法",()->((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showInputMethodPicker());
         toggle(l,"智慧省電（鍵盤隱藏／熄屏優化）","smartPower",true);
@@ -107,6 +108,67 @@ public class SettingsActivity extends Activity {
         seek(l,"翻譯按鈕大小（%）","translateButtonScale",65,110,80);
         button(l,"授予語音麥克風權限（選用）",()->requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},1));
         EditText e=new EditText(this); e.setHint("空白測試欄：試打你好 ABC 123"); l.addView(e);
+    }
+    void fontChoice(LinearLayout panel,String key,String[] options) {
+        RadioGroup group=new RadioGroup(this);
+        for(int i=0;i<options.length;i++){
+            RadioButton b=new RadioButton(this);
+            b.setText(options[i]);
+            b.setChecked(i==p.getInt(key,0));
+            final int value=i;
+            b.setOnClickListener(v->p.edit().putInt(key,value).apply());
+            group.addView(b);
+        }
+        panel.addView(group);
+    }
+
+    void fontDialog(){
+        LinearLayout box=new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        class Sample extends android.view.View implements SharedPreferences.OnSharedPreferenceChangeListener {
+            final android.graphics.Paint paint=new android.graphics.Paint(3);
+            KeyFont font;
+            Sample(){super(SettingsActivity.this);setBackgroundColor(0xff222938);onSharedPreferenceChanged(p,"");}
+            public void onSharedPreferenceChanged(SharedPreferences prefs,String key){
+                font=new KeyFont(p);
+                font.prepare(paint);
+                invalidate();
+            }
+            protected void onDraw(android.graphics.Canvas canvas){
+                String text="ㄅ ㄆ ㄇ  注音  Ab";
+                paint.setTextAlign(android.graphics.Paint.Align.CENTER);
+                paint.setTextSize(getHeight()*.45f);
+                paint.setTextSize(Math.min(paint.getTextSize(),paint.getTextSize()*getWidth()*.9f/paint.measureText(text)));
+                paint.setColor(android.graphics.Color.WHITE);
+                float x=getWidth()/2f,y=getHeight()/2f;
+                font.apply(paint,x,y,paint.measureText(text),paint.getTextSize());
+                canvas.drawText(text,x,y-(paint.ascent()+paint.descent())/2,paint);
+                paint.setShader(null);
+                if(font.moving() && isShown())postInvalidateDelayed(45);
+            }
+        }
+        Sample sample=new Sample();
+        box.addView(sample,-1,Math.round(76*getResources().getDisplayMetrics().density));
+        ScrollView scroll=new ScrollView(this);
+        box.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout panel=new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(32,20,32,20);
+        scroll.addView(panel);
+        TextView tips=new TextView(this);
+        tips.setText("自動儲存，重新叫出鍵盤後套用。沿用主題時以白字示範粗細與透明度。其他模式優先於主題文字色。");
+        panel.addView(tips);
+        fontChoice(panel,"fontMode",KeyFont.MODES);
+        for(int i=0;i<3;i++) color(panel,"色盤 "+(i+1),"fontColor"+i,KeyFont.DEFAULTS[i]);
+        seek(panel,"字體流動速度（0 靜止）","fontSpeed",0,10,4);
+        fontChoice(panel,"fontDirection",KeyFont.DIRECTIONS);
+        seek(panel,"文字不透明度（%）","fontOpacity",0,100,100);
+        seek(panel,"字體粗細（標準 400）","fontWeight",100,900,400);
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
+            .setTitle("按鍵字體與漸層").setView(box).setPositiveButton("完成",null).create();
+        p.registerOnSharedPreferenceChangeListener(sample);
+        dialog.setOnDismissListener(d->p.unregisterOnSharedPreferenceChangeListener(sample));
+        dialog.show();
     }
     void chooseTheme(LinearLayout l){TextView t=new TextView(this);t.setText("原本鍵盤主題（舊版配色）");l.addView(t);RadioGroup group=new RadioGroup(this);String[] names={"黑色","白色","自訂顏色"};for(int i=0;i<names.length;i++){RadioButton b=new RadioButton(this);b.setId(310+i);b.setText(names[i]);group.addView(b);}group.check(310+Math.max(0,Math.min(2,p.getInt("theme",0))));for(int i=0;i<group.getChildCount();i++){final int index=i;group.getChildAt(i).setOnClickListener(v->{p.edit().putInt("theme",index).putBoolean("legacyCustomKeyEnabled",false).remove(ThemeStore.slot(innerTheme())).apply();syncColorSwitches();});}l.addView(group);}
     void color(LinearLayout l,String label,String key,int def){Button b=new Button(this);b.setText(label+"  "+String.format("#%06X",p.getInt(key,def)&0xffffff));b.setOnClickListener(v->{LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(24,16,24,16);int c=p.getInt(key,def);TextView sample=new TextView(this);sample.setText("色彩預覽");sample.setTextSize(20);sample.setPadding(12,12,12,12);panel.addView(sample);SeekBar[] bars=new SeekBar[3];String[] labels={"紅 R","綠 G","藍 B"};int[] vals={android.graphics.Color.red(c),android.graphics.Color.green(c),android.graphics.Color.blue(c)};for(int i=0;i<3;i++){TextView t=new TextView(this);t.setText(labels[i]);panel.addView(t);bars[i]=new SeekBar(this);bars[i].setMax(255);bars[i].setProgress(vals[i]);panel.addView(bars[i]);}Runnable refresh=()->{int col=android.graphics.Color.rgb(bars[0].getProgress(),bars[1].getProgress(),bars[2].getProgress());sample.setBackgroundColor(col);sample.setTextColor((.299*android.graphics.Color.red(col)+.587*android.graphics.Color.green(col)+.114*android.graphics.Color.blue(col))>150?0xff000000:0xffffffff);sample.setText(String.format("#%06X",col&0xffffff));};for(SeekBar bar:bars)bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}public void onProgressChanged(SeekBar s,int value,boolean user){refresh.run();}});refresh.run();new android.app.AlertDialog.Builder(this).setTitle(label).setView(panel).setNegativeButton("取消",null).setPositiveButton("儲存",(d,w)->{int col=android.graphics.Color.rgb(bars[0].getProgress(),bars[1].getProgress(),bars[2].getProgress());SharedPreferences.Editor changes=p.edit().putInt(key,col);

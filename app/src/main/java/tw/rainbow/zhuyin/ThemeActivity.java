@@ -281,17 +281,19 @@ public final class ThemeActivity extends Activity {
     }
     final class Preview extends View{
         final Paint paint=new Paint(3);
-        Preview(){super(ThemeActivity.this);}
+        final KeyFont font=new KeyFont(p);
+        Preview(){super(ThemeActivity.this);font.prepare(paint);}
         @Override protected void onDraw(Canvas c){
             float w=getWidth(),h=getHeight();ThemeStore.background(c,paint,w,h,draft,photo);String[] rows={"ㄅㄉˇˋㄓˊ˙ㄚㄞㄢㄦ","ㄆㄊㄍㄐㄔㄗㄧㄛㄟㄣ","ㄇㄋㄎㄑㄕㄘㄨㄜㄠㄤ","ㄈㄌㄏㄒㄖㄙㄩㄝㄡㄥ⌫"};
             for(int y=0;y<rows.length;y++){String row=rows[y];float cell=w/row.length();for(int x=0;x<row.length();x++)key(c,cell*x,h*y/5,cell,h/5,row.substring(x,x+1),x);}
             String[] bottom={"123","符","注音","空白","。","↵"};float[] widths={1,1,1.3f,3,1,1.3f};float x=0;for(int i=0;i<bottom.length;i++){float width=w*widths[i]/8.6f;key(c,x,h*.8f,width,h/5,bottom[i],i*2);x+=width;}
+            if(font.moving() && isShown()) postInvalidateDelayed(45);
         }
         void key(Canvas c,float x,float y,float w,float h,String text,int i){
             float gap=dp(2);RectF r=new RectF(x+gap,y+gap,x+w-gap,y+h-gap);paint.setShader(null);paint.setStyle(Paint.Style.FILL);paint.setColor(ThemeStore.keyColor(draft));paint.setAlpha(draft.opacity*255/100);c.drawRoundRect(r,dp(5),dp(5),paint);paint.setAlpha(255);
             int rainbow=Color.HSVToColor(new float[]{(i*30+90)%360,.85f,1f});int edge=draft.rainbowBorder?rainbow:p.getInt("customBorder",0xff00e5ff);
             if(p.getBoolean("keys",true)){paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1.3f));paint.setColor(edge);c.drawRoundRect(r,dp(5),dp(5),paint);}
-            paint.setStyle(Paint.Style.FILL);paint.setColor(ThemeStore.rainbowText(p,draft)&&p.getBoolean("keys",true)?edge:ThemeStore.fixedText(p,draft)?p.getInt("customText",Color.WHITE):ThemeStore.foreground(draft));paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(Math.min(dp(text.length()>1?13:20),h*.56f));c.drawText(text,x+w/2,y+h/2-(paint.ascent()+paint.descent())/2,paint);
+            paint.setStyle(Paint.Style.FILL);paint.setColor(ThemeStore.rainbowText(p,draft)&&p.getBoolean("keys",true)?edge:ThemeStore.fixedText(p,draft)?p.getInt("customText",Color.WHITE):ThemeStore.foreground(draft));paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(Math.min(dp(text.length()>1?13:20),h*.56f));font.apply(paint,x+w/2,y+h/2,paint.measureText(text),paint.getTextSize());c.drawText(text,x+w/2,y+h/2-(paint.ascent()+paint.descent())/2,paint);paint.setShader(null);paint.setAlpha(255);
         }
         @Override public boolean performClick(){super.performClick();return true;}
     }

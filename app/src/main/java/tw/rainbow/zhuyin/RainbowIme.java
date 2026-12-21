@@ -232,7 +232,8 @@ public class RainbowIme extends InputMethodService {
         "❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💖 💗 💓 💞 💕 💘 💝 💔 ✅ ❌ ⚠️ ❗ ❓ 💯 🔔 🎵 🎶 📌 📍 🔒 🔑 💡 📱 ⏰",
         "(≧▽≦) (｡♥‿♥｡) (づ￣³￣)づ (^_^) (^▽^) (｡◕‿◕｡) (╥﹏╥) (T_T) (¬_¬) (ง'̀-'́)ง (●'◡'●) (￣▽￣)"
     };
-    void loadAppearance(){appearance=ThemeStore.active(pref,inner());String name=appearance==null?"":appearance.photo;if(!name.equals(loadedThemePhoto)||(themePhoto==null&&!name.isEmpty())){themePhoto=ThemeStore.photo(this,name);loadedThemePhoto=name;}}
+    KeyFont keyFont;
+    void loadAppearance(){keyFont=new KeyFont(pref);appearance=ThemeStore.active(pref,inner());String name=appearance==null?"":appearance.photo;if(!name.equals(loadedThemePhoto)||(themePhoto==null&&!name.isEmpty())){themePhoto=ThemeStore.photo(this,name);loadedThemePhoto=name;}}
     boolean rainbowBorderEnabled(){return appearance==null?pref.getBoolean("rainbowBorder",true):appearance.rainbowBorder;}
     boolean rainbowTextEnabled(){return ThemeStore.rainbowText(pref,appearance);}
     int themedKeyAlpha(){return appearance==null?255:Math.round(appearance.opacity*2.55f);}
@@ -270,16 +271,19 @@ public class RainbowIme extends InputMethodService {
     }
     int hue(float x){if(!rainbowBorderEnabled())return pref.getInt("customBorder",0xff00e5ff);float speed=pref.getInt("speed",4);float phase=speed==0?0:(SystemClock.uptimeMillis()%(long)(20000/Math.max(1,speed)))/(20000f/Math.max(1,speed))*360f;return Color.HSVToColor(new float[]{(phase+x+360)%360,0.9f,pref.getInt("brightness",100)/100f});}
     int blend(int a,int b){return Color.rgb((Color.red(a)*3+Color.red(b))/4,(Color.green(a)*3+Color.green(b))/4,(Color.blue(a)*3+Color.blue(b))/4);}
-    class GlowKey extends View {final String label;String hint="";final Paint p=new Paint(3);GlowKey(String s){super(RainbowIme.this);label=s;setContentDescription(s);setFocusable(true);setClickable(true);}
+    class GlowKey extends View {final String label;String hint="";final Paint p=new Paint(3);GlowKey(String s){super(RainbowIme.this);label=s;keyFont.prepare(p);setContentDescription(s);setFocusable(true);setClickable(true);}
       @Override protected void onDraw(Canvas c){float w=getWidth(),h=getHeight();float line=dp(pref.getInt("width",2));RectF r=new RectF(line/2,line/2,w-line/2,h-line/2);float radius=dp(7);p.setStyle(Paint.Style.FILL);int fill=keyFill();p.setAlpha(255);if(appearance==null&&pref.getInt("theme",0)==0&&!pref.getBoolean("legacyCustomKeyEnabled",false))p.setShader(new LinearGradient(0,0,0,h,isPressed()?0xff5a6573:0xff404650,0xff101318,Shader.TileMode.CLAMP));else {p.setColor(isPressed()?blend(fill,readable(fill)):fill);p.setAlpha(isPressed()?Math.max(100,themedKeyAlpha()):themedKeyAlpha());}c.drawRoundRect(r,radius,radius,p);p.setShader(null);p.setAlpha(255);int color=hue((getLeft()/(float)Math.max(1,root.getWidth()))*300+getTop()*0.35f);if(pref.getBoolean("keys",true)){p.setColor(color);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(line);c.drawRoundRect(r,radius,radius,p);}p.setStyle(Paint.Style.FILL);p.setColor(rainbowTextEnabled()&&pref.getBoolean("keys",true)?color:textColor());p.setTextAlign(Paint.Align.CENTER);p.setTextSize(dp((label.length()>4?12:label.length()>2?15:23)*pref.getInt("fontScale",100)/100f));float max=w-dp(6);if(p.measureText(label)>max&&max>0)p.setTextSize(p.getTextSize()*max/p.measureText(label));p.setTextSize(Math.min(p.getTextSize(),h*.65f));
+          keyFont.apply(p,w/2,h/2,p.measureText(label),p.getTextSize());
           if(label.equals("↵")){
               float a=Math.min(w*.60f,h*.68f),cx=w/2,cy=h/2, left=cx-a*.5f,right=cx+a*.5f,mid=cy+a*.06f;
               p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(Math.max(dp(2.3f),a*.095f));p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);
               Path arrow=new Path();arrow.moveTo(right,cy-a*.40f);arrow.lineTo(right,mid);arrow.lineTo(left,mid);arrow.moveTo(left+a*.37f,mid-a*.34f);arrow.lineTo(left,mid);arrow.lineTo(left+a*.37f,mid+a*.34f);c.drawPath(arrow,p);p.setStyle(Paint.Style.FILL);
           }else{
               c.drawText(label,w/2,h/2-(p.ascent()+p.descent())/2+(hint.isEmpty()?0:dp(2)),p);
-              if(!hint.isEmpty()){p.setTextAlign(Paint.Align.RIGHT);p.setTextSize(Math.min(dp(10),h*.24f));p.setAlpha(175);c.drawText(hint,w-dp(4),dp(3)-p.ascent(),p);p.setAlpha(255);p.setTextAlign(Paint.Align.CENTER);}
-          }if(pref.getInt("speed",4)>0&&(!smartPower()||(rainbowBorderEnabled()&&pref.getBoolean("keys",true)))&&powerVisualsAllowed(this))postInvalidateDelayed(45);}
+              if(!hint.isEmpty()){p.setTextAlign(Paint.Align.RIGHT);p.setTextSize(Math.min(dp(10),h*.24f));p.setAlpha(keyFont.alpha*175/255);c.drawText(hint,w-dp(4),dp(3)-p.ascent(),p);p.setAlpha(255);p.setTextAlign(Paint.Align.CENTER);}
+          }
+          p.setShader(null);
+          if((keyFont.moving() || (pref.getInt("speed",4)>0&&(!smartPower()||(rainbowBorderEnabled()&&pref.getBoolean("keys",true)))))&&powerVisualsAllowed(this))postInvalidateDelayed(45);}
       @Override public boolean onTouchEvent(android.view.MotionEvent e){boolean b=super.onTouchEvent(e);invalidate();return b;}}
     void switchMode(Mode m){
         if(sensitive&&(m==Mode.HAND||m==Mode.GIF))return;
