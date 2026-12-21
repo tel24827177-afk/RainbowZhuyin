@@ -234,7 +234,7 @@ public class RainbowIme extends InputMethodService {
     };
     KeyFont keyFont, borderFont;
     boolean borderMoving(){return rainbowBorderEnabled() && borderFont!=null && borderFont.moving();}
-    void applyBorder(Paint paint,float w,float h,int fallback){paint.setShader(null);paint.setColor(fallback);paint.setAlpha(255);if(rainbowBorderEnabled() && borderFont!=null)borderFont.apply(paint,w/2,h/2,w,h);}
+    void applyBorder(Paint paint,float w,float h,int fallback){paint.setShader(null);paint.setColor(fallback);paint.setAlpha(255);if(rainbowBorderEnabled() && borderFont!=null)borderFont.applyBorder(paint,w/2,h/2,w,h,pref.getInt("borderDirection",0)>=4?pref.getInt("borderDirection",0):borderFont.direction);}
     boolean borderVisible(View v){return screenInteractive&&imeWindowActive&&v.isAttachedToWindow()&&v.isShown()&&v.getWindowVisibility()==View.VISIBLE;}
     void loadAppearance(){keyFont=new KeyFont(pref);borderFont=pref.getBoolean("borderFollowFont",false)&&keyFont.mode!=0?keyFont:new KeyFont(pref,"border",1);appearance=ThemeStore.active(pref,inner());String name=appearance==null?"":appearance.photo;if(!name.equals(loadedThemePhoto)||(themePhoto==null&&!name.isEmpty())){themePhoto=ThemeStore.photo(this,name);loadedThemePhoto=name;}}
     boolean rainbowBorderEnabled(){return appearance==null?pref.getBoolean("rainbowBorder",true):appearance.rainbowBorder;}
