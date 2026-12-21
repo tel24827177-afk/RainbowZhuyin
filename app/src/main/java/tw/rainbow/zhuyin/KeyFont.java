@@ -16,6 +16,12 @@ final class KeyFont {
     final Shader shader, sweep;
     final int[] stops;
 
+    static int inkDefault(SharedPreferences p,int i){
+        if(i==0&&!p.getBoolean("inkRainbow",true))
+            return Color.HSVToColor(new float[]{p.getInt("inkHue",180),.85f,1f});
+        return DEFAULTS[i];
+    }
+
     KeyFont(SharedPreferences p) { this(p,"font",ThemeStore.rainbowText(p,null)?1:0); }
     KeyFont(SharedPreferences p,String prefix,int defaultMode) {
         mode = p.getInt(prefix+"Mode", defaultMode);
@@ -24,7 +30,7 @@ final class KeyFont {
         alpha = p.getInt(prefix+"Opacity", 100)*255/100;
         weight = p.getInt("fontWeight", 400);
         colors = DEFAULTS.clone();
-        for (int i=0; i<3; i++) colors[i] = p.getInt(prefix+"Color"+i, colors[i]);
+        for (int i=0; i<3; i++) colors[i] = p.getInt(prefix+"Color"+i, prefix.equals("ink")?inkDefault(p,i):colors[i]);
         if (mode==1) {
             stops = new int[RAINBOW.length+1];
             for(int i=0;i<RAINBOW.length;i++)

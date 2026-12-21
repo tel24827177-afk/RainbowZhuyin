@@ -58,7 +58,7 @@ public class SettingsActivity extends Activity {
         TextView themeNote=new TextView(this);themeNote.setText("下方配色可直接修改目前螢幕的主題，不會刪除照片或收藏。選擇黑色／白色／自訂顏色可切回原本主題；關閉獨立背景可恢復主題照片或漸層。");l.addView(themeNote);
         chooseTheme(l); toggle(l,"獨立自訂整片鍵盤背景（不改按鍵底色）","overrideBackground",false); toggle(l,"七彩邊框（關閉使用自訂固定色）","rainbowBorder",true); button(l,"按鍵邊框・七彩流動設定",this::borderDialog); toggle(l,"主題文字使用七彩","rainbowText",true); button(l,"按鍵字體・漸層與粗細",this::fontDialog); toggle(l,"使用自訂固定文字色","fixedText",false); color(l,"自訂鍵盤底色","customBackground",0xff202b40); color(l,"自訂按鍵底色","customKey",0xff34445a); color(l,"自訂固定邊框色","customBorder",0xff00e5ff); color(l,"自訂固定文字色","customText",0xffffffff);
         TextView tips=new TextView(this);tips.setText("配色及尺寸設定於重新叫出鍵盤時套用。白色主題建議關閉七彩文字；開啟獨立自訂整片鍵盤背景即可保留現有按鍵皮膚，單獨更換整片底色。自訂按鍵色可直接使用；固定文字色與七彩文字互斥。⋯ → 調整大小：拖曳四邊及中央移動鍵，重設或完成；內外螢幕分開儲存。原有高度及寬度滑桿仍可使用。⋯ 也提供游標、全選、快速標點；表情頁可切換六類 Unicode 表情／顏文字。");l.addView(tips);
-        seek(l,"內螢幕手寫區高度（%）","handHeightInner",80,200,p.getInt("handHeight",130)); seek(l,"外螢幕手寫區高度（%）","handHeightOuter",80,175,p.getInt("handHeight",130)); toggle(l,"中文連貫字／詞語聯想（注音及手寫）","chinesePrediction",true); toggle(l,"連續多字手寫（選字後才清除筆跡）","handContinuous",false); toggle(l,"手寫辨識成功後自動清除筆跡（保留候選字）","handAutoClear",true); seek(l,"停筆後自動辨識時間（毫秒）","handIdle",400,1800,800); seek(l,"手寫區外框粗細（dp）","handBorder",1,10,4); toggle(l,"七彩手寫筆跡","inkRainbow",true); seek(l,"手寫筆跡粗細","inkWidth",2,12,5); seek(l,"手寫固定色相","inkHue",0,359,180);
+        seek(l,"內螢幕手寫區高度（%）","handHeightInner",80,200,p.getInt("handHeight",130)); seek(l,"外螢幕手寫區高度（%）","handHeightOuter",80,175,p.getInt("handHeight",130)); toggle(l,"中文連貫字／詞語聯想（注音及手寫）","chinesePrediction",true); toggle(l,"連續多字手寫（選字後才清除筆跡）","handContinuous",false); toggle(l,"手寫辨識成功後自動清除筆跡（保留候選字）","handAutoClear",true); seek(l,"停筆後自動辨識時間（毫秒）","handIdle",400,1800,800); seek(l,"手寫區外框粗細（dp）","handBorder",1,10,4); button(l,"手寫筆劃・顏色與粗細",this::inkDialog);
         TextView intl=new TextView(this);intl.setText("國際鍵盤：點地球切換 12 種語言。變音鍵提供額外字元；日韓尚未整合完整組字／轉換引擎。Google 翻譯：在鍵盤按翻譯，選原文與譯文語言，在鍵盤上方小型翻譯欄輸入草稿，停頓後自動預覽，按插入譯文才寫入聊天框。插入後自動切至訊息編輯；點原文框或編輯切換鈕可回到原文，退格與長按刪除只作用在目前編輯目標。首次下載模型需網路，中文模型不區分繁簡。草稿不保存，不讀取聊天紀錄或剪貼簿。\n翻譯技術由 Google 提供。");l.addView(intl);translationUpdates(l);
         TextView gifInfo=new TextView(this);gifInfo.setText("GIF 網路圖庫（GIPHY）：需要自己的 Android API 金鑰。只在開啟 GIF 面板或主動搜尋時連網，搜尋詞會送至 GIPHY；不讀取聊天內容。");l.addView(gifInfo);
         button(l,"設定 GIF 圖庫 API 金鑰",()->{
@@ -121,7 +121,7 @@ public class SettingsActivity extends Activity {
         panel.addView(group);
     }
 
-    String versionLabel(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "";}}
+    String versionLabel(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName.replace("1.0-","");}catch(Exception e){return "TEST47";}}
     void gradientControls(LinearLayout panel,String prefix,String title){
         fontChoice(panel,prefix+"Mode",KeyFont.MODES);
         seek(panel,title+"流動速度（0 靜止）",prefix+"Speed",0,10,4);
@@ -200,12 +200,47 @@ public class SettingsActivity extends Activity {
         dialog.show();
     }
     void chooseTheme(LinearLayout l){TextView t=new TextView(this);t.setText("原本鍵盤主題（舊版配色）");l.addView(t);RadioGroup group=new RadioGroup(this);String[] names={"黑色","白色","自訂顏色"};for(int i=0;i<names.length;i++){RadioButton b=new RadioButton(this);b.setId(310+i);b.setText(names[i]);group.addView(b);}group.check(310+Math.max(0,Math.min(2,p.getInt("theme",0))));for(int i=0;i<group.getChildCount();i++){final int index=i;group.getChildAt(i).setOnClickListener(v->{p.edit().putInt("theme",index).putBoolean("legacyCustomKeyEnabled",false).remove(ThemeStore.slot(innerTheme())).apply();syncColorSwitches();});}l.addView(group);}
-    void color(LinearLayout l,String label,String key,int def){Button b=new Button(this);b.setText(label+"  "+String.format("#%06X",p.getInt(key,def)&0xffffff));b.setOnClickListener(v->{LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(24,16,24,16);int c=p.getInt(key,def);TextView sample=new TextView(this);sample.setText("色彩預覽");sample.setTextSize(20);sample.setPadding(12,12,12,12);panel.addView(sample);SeekBar[] bars=new SeekBar[3];String[] labels={"紅 R","綠 G","藍 B"};int[] vals={android.graphics.Color.red(c),android.graphics.Color.green(c),android.graphics.Color.blue(c)};for(int i=0;i<3;i++){TextView t=new TextView(this);t.setText(labels[i]);panel.addView(t);bars[i]=new SeekBar(this);bars[i].setMax(255);bars[i].setProgress(vals[i]);panel.addView(bars[i]);}Runnable refresh=()->{int col=android.graphics.Color.rgb(bars[0].getProgress(),bars[1].getProgress(),bars[2].getProgress());sample.setBackgroundColor(col);sample.setTextColor((.299*android.graphics.Color.red(col)+.587*android.graphics.Color.green(col)+.114*android.graphics.Color.blue(col))>150?0xff000000:0xffffffff);sample.setText(String.format("#%06X",col&0xffffff));};for(SeekBar bar:bars)bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){}public void onProgressChanged(SeekBar s,int value,boolean user){refresh.run();}});refresh.run();new android.app.AlertDialog.Builder(this).setTitle(label).setView(panel).setNegativeButton("取消",null).setPositiveButton("儲存",(d,w)->{int col=android.graphics.Color.rgb(bars[0].getProgress(),bars[1].getProgress(),bars[2].getProgress());SharedPreferences.Editor changes=p.edit().putInt(key,col);
+    void inkDialog(){
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout panel=new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(32,20,32,20);
+        scroll.addView(panel);
+        fontChoice(panel,"inkMode",new String[]{
+            "沿用原本筆跡","七彩動態漸層","自訂多色（逐筆輪替）","固定單色（第一色）","固定漸層"});
+        seek(panel,"手寫筆跡粗細（dp）","inkWidth",2,12,5);
+        seek(panel,"筆跡不透明度（%）","inkOpacity",0,100,100);
+        seek(panel,"七彩流動速度（0 靜止）","inkSpeed",0,10,4);
+        fontChoice(panel,"inkDirection",KeyFont.DIRECTIONS);
+        for(int i=0;i<3;i++)color(panel,"單色／多色／固定漸層 "+(i+1),
+                "inkColor"+i,KeyFont.inkDefault(p,i));
+        for(int i=0;i<7;i++)color(panel,"七彩筆跡 "+(i+1),"inkRainbow"+i,KeyFont.RAINBOW[i]);
+        new android.app.AlertDialog.Builder(this).setTitle("手寫筆劃").setView(scroll)
+                .setPositiveButton("完成",null).show();
+    }
+
+    int selectedColor(String key,int def){
+        ThemeStore.Style style=currentStyle();
+        if(style!=null){
+            if(key.equals("customBackground")&&style.solidBackground)return style.customBg;
+            if(key.equals("customKey")&&style.customKey!=0)return style.customKey;
+        }
+        return p.getInt(key,def);
+    }
+
+    void color(LinearLayout l,String label,String key,int def){
+        Button b=new Button(this);
+        b.setText(label+"  "+ColorPicker.code(selectedColor(key,def)));
+        b.setOnClickListener(v->new ColorPicker(this,label,selectedColor(key,def),def,col->{
+        SharedPreferences.Editor changes=p.edit().putInt(key,col);
         if(key.equals("customBackground")){changes.putBoolean("overrideBackground",true);changeStyle(s->{s.customBg=col;s.solidBackground=true;});}
         else if(key.equals("customKey")){changes.putBoolean("legacyCustomKeyEnabled",true);changeStyle(s->s.customKey=col);}
         else if(key.equals("customBorder")){changes.putBoolean("rainbowBorder",false);changeStyle(s->s.rainbowBorder=false);}
         else if(key.equals("customText")){changes.putBoolean("fixedText",true).putBoolean("rainbowText",false);changeStyle(s->{s.fixedTextMode=1;s.rainbowText=false;});}
-        changes.apply();syncColorSwitches();b.setText(label+"  "+String.format("#%06X",col&0xffffff));}).show();});l.addView(b);}
+        changes.apply();syncColorSwitches();b.setText(label+"  "+ColorPicker.code(col));
+        }));
+        l.addView(b);
+    }
     void button(LinearLayout l,String label,Runnable r){Button b=new Button(this);b.setText(label);b.setOnClickListener(v->r.run());l.addView(b);}
     void toggle(LinearLayout l,String label,String key,boolean def){
         Switch s=new Switch(this);s.setText(label);s.setChecked(p.getBoolean(key,def));l.addView(s);

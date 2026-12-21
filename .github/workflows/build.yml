@@ -66,3 +66,8 @@ jobs:
         with:
           name: Fold8 Ultr七彩高級注音鍵盤-TEST47
           path: "Fold8 Ultr七彩高級注音鍵盤-TEST47.apk"
+      - name: Upload signed APK for direct download
+        uses: actions/upload-artifact@v7
+        with:
+          archive: false
+          path: "Fold8 Ultr七彩高級注音鍵盤-TEST47.apk"

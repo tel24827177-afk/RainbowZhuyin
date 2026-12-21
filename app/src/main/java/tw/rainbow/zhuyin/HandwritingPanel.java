@@ -63,10 +63,30 @@ final class HandwritingPanel extends LinearLayout {
     private final class Pad extends View {
         final ArrayList<ArrayList<Ink.Point>> strokes=new ArrayList<>();final ArrayList<Path> paths=new ArrayList<>();
         ArrayList<Ink.Point> current;Path path;float x,y;final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final KeyFont ink=new KeyFont(ime.pref,"ink",0);
         Pad(){super(ime);int color=ime.keyFill();setBackgroundColor(Color.argb(ime.themedKeyAlpha(),Color.red(color),Color.green(color),Color.blue(color)));setContentDescription("手寫區");}
         void reset(){strokes.clear();paths.clear();current=null;path=null;invalidate();}
         void undo(){if(!strokes.isEmpty()){strokes.remove(strokes.size()-1);paths.remove(paths.size()-1);}invalidate();}
-        @Override protected void onDraw(Canvas c){super.onDraw(c);paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);paint.setStrokeWidth(ime.dp(ime.pref.getInt("inkWidth",5)));for(int i=0;i<paths.size();i++){paint.setColor(color(i));c.drawPath(paths.get(i),paint);}if(path!=null){paint.setColor(color(paths.size()));c.drawPath(path,paint);}if(paths.isEmpty()&&path==null){paint.setStyle(Paint.Style.FILL);paint.setColor(ime.textColor());paint.setTextSize(ime.dp(19));paint.setTextAlign(Paint.Align.CENTER);c.drawText("在這裡手寫輸入文字！",getWidth()/2f,getHeight()/2f,paint);}float line=ime.dp(ime.pref.getInt("handBorder",4));paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(line);ime.applyBorder(paint,getWidth(),getHeight(),ime.hue(0));c.drawRoundRect(line/2,line/2,getWidth()-line/2,getHeight()-line/2,ime.dp(8),ime.dp(8),paint);paint.setShader(null);paint.setAlpha(255);if(ime.borderMoving()&&ime.borderVisible(this))postInvalidateDelayed(45);}
+        @Override protected void onDraw(Canvas c){super.onDraw(c);paint.setStyle(Paint.Style.STROKE);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);paint.setStrokeWidth(ime.dp(ime.pref.getInt("inkWidth",5)));
+            boolean visibleInk=!paths.isEmpty()||path!=null;
+            if(visibleInk){
+                if(ink.mode!=0 && ink.mode!=2)
+                    ink.apply(paint,getWidth()/2f,getHeight()/2f,getWidth(),getHeight());
+                for(int i=0;i<paths.size();i++)drawStroke(c,paths.get(i),i);
+                if(path!=null)drawStroke(c,path,paths.size());
+                paint.setShader(null);
+                paint.setAlpha(255);
+            }
+            if(paths.isEmpty()&&path==null){paint.setStyle(Paint.Style.FILL);paint.setColor(ime.textColor());paint.setTextSize(ime.dp(19));paint.setTextAlign(Paint.Align.CENTER);c.drawText("在這裡手寫輸入文字！",getWidth()/2f,getHeight()/2f,paint);}float line=ime.dp(ime.pref.getInt("handBorder",4));paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(line);ime.applyBorder(paint,getWidth(),getHeight(),ime.hue(0));c.drawRoundRect(line/2,line/2,getWidth()-line/2,getHeight()-line/2,ime.dp(8),ime.dp(8),paint);paint.setShader(null);paint.setAlpha(255);if((ime.borderMoving() || (visibleInk && ink.mode==1 && ink.moving()))
+                    && ime.borderVisible(this))postInvalidateOnAnimation();
+        }
+        void drawStroke(Canvas canvas,Path stroke,int index){
+            if(ink.mode==0 || ink.mode==2){
+                paint.setColor(ink.mode==0?color(index):ink.colors[index%ink.colors.length]);
+                paint.setAlpha(ink.alpha);
+            }
+            canvas.drawPath(stroke,paint);
+        }
         int color(int i){return Color.HSVToColor(new float[]{ime.pref.getBoolean("inkRainbow",true)?(i*55+180)%360:ime.pref.getInt("inkHue",180),.85f,1f});}
         void point(float a,float b,long time){current.add(Ink.Point.create(a,b,time));path.lineTo(a,b);x=a;y=b;}
         @Override public boolean onTouchEvent(MotionEvent e){if(!active())return false;switch(e.getActionMasked()){
