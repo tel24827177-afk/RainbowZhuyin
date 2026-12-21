@@ -13,14 +13,15 @@ final class KeyFont {
     final Matrix matrix = new Matrix();
     final Shader shader;
 
-    KeyFont(SharedPreferences p) {
-        mode = p.getInt("fontMode", 0);
-        direction = p.getInt("fontDirection", 0);
-        speed = p.getInt("fontSpeed", 4);
-        alpha = p.getInt("fontOpacity", 100)*255/100;
+    KeyFont(SharedPreferences p) { this(p,"font",0); }
+    KeyFont(SharedPreferences p,String prefix,int defaultMode) {
+        mode = p.getInt(prefix+"Mode", defaultMode);
+        direction = p.getInt(prefix+"Direction", 0);
+        speed = p.getInt(prefix+"Speed", 4);
+        alpha = p.getInt(prefix+"Opacity", 100)*255/100;
         weight = p.getInt("fontWeight", 400);
         colors = DEFAULTS.clone();
-        for (int i=0; i<3; i++) colors[i] = p.getInt("fontColor"+i, colors[i]);
+        for (int i=0; i<3; i++) colors[i] = p.getInt(prefix+"Color"+i, colors[i]);
         int[] stops = mode==1 ? new int[]{0xffff425a,0xffff9429,0xffffed45,0xff46ff93,
                 0xff38ebff,0xff668aff,0xffd16aff,0xffff425a}
                 : mode==2 ? new int[]{colors[0],colors[1],colors[2],colors[0]} : colors;
